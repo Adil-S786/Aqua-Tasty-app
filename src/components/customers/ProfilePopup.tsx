@@ -1,6 +1,6 @@
 "use client";
 import { motion, AnimatePresence } from "framer-motion";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { X, Printer, DollarSign, Edit, Trash2, Link as LinkIcon, Unlink } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api";
@@ -8,6 +8,12 @@ import { Endpoints } from "@/config/endpoints";
 import EditProfilePopup from "./EditProfilePopup";
 import LinkAccountSheet from "./LinkAccountSheet";
 import CombinedBillPopup from "./CombinedBillPopup";
+import MonthlyBill from "./MonthlyBill";
+import { balanceText, billMessage, buildDailyEntries, buildMonthlyBill, formatRupees } from "@/lib/monthlyBill";
+
+type BillView = "bill" | "dues" | "payments" | "all";
+
+const byNewest = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
 
 export default function ProfilePopup({
   isOpen,
@@ -32,15 +38,17 @@ export default function ProfilePopup({
   onOpenCustomerProfile?: (customer: any) => void; // ⭐ NEW
   disableEdit?: boolean;
 }) {
-  const [sales, setSales] = useState<any[]>([]);
-  const [allSales, setAllSales] = useState<any[]>([]); // Store all sales
+  const [saleRecords, setSaleRecords] = useState<any[]>([]);
+  const [payments, setPayments] = useState<any[]>([]);
+  const [advance, setAdvance] = useState(0);
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
+  const latestRequest = useRef(0); // Ignore replies from an older request
   const [lastPayment, setLastPayment] = useState<any>(null);
-  const [totalDue, setTotalDue] = useState<number>(0);
   const [jarDue, setJarDue] = useState<number>(0);
   const [editOpen, setEditOpen] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
   const [localCustomer, setLocalCustomer] = useState(customer);
-  const [billFilter, setBillFilter] = useState<"all" | "dues" | "dues+3" | "payments">("dues"); // New filter state
+  const [billView, setBillView] = useState<BillView>("bill");
   
   // ⭐ NEW: Linked accounts state
   const [linkedAccounts, setLinkedAccounts] = useState<any>(null);
@@ -52,229 +60,75 @@ export default function ProfilePopup({
     setLocalCustomer(customer);
   }, [customer]);
 
-  // -------------------------------------------------------------
-  // ⭐ NEW: Fetch WALK-IN BILL (when disableEdit = true)
-  // -------------------------------------------------------------
-  const fetchWalkinBill = async () => {
-    try {
-      const res = await api.get(`/walkin/bill?name=${encodeURIComponent(customer.name)}`);
-
-      setJarDue(res.data.jar_due || 0);
-      setTotalDue(res.data.total_due || 0);
-      setSales(res.data.pending_sales || []);
-      setLastPayment(res.data.last_payment || null);
-    } catch (err) {
-      console.error(err);
-      toast.error("Failed to load walk-in bill");
-    }
-  };
-
-  // -------------------------------------------------------------
-  // Existing — Fetch PROFILE (only if customer is profiled)
-  // -------------------------------------------------------------
-  const fetchProfileData = async () => {
-    if (!customer?.id) return; // protect walk-in
+  // Load everything the bill needs. Any failure leaves the bill unavailable, so
+  // a partly loaded history can never be shared as a finished bill.
+  const loadBill = async () => {
+    const request = ++latestRequest.current;
+    const isStale = () => request !== latestRequest.current;
+    setLoadState("loading");
 
     try {
-      // ⭐ NEW: Determine which accounts to fetch
-      let accountIds = [customer.id];
-      
-      if (showCombined && linkedAccounts && linkedAccounts.total_accounts > 1) {
-        // Get all linked account IDs
-        accountIds = [
-          linkedAccounts.parent.id,
-          ...linkedAccounts.children.map((c: any) => c.id)
-        ];
-      }
+      if (disableEdit) {
+        const { data } = await api.get(`/walkin/bill?name=${encodeURIComponent(customer.name)}`);
+        if (isStale()) return;
+        if (!data.sales || !data.payments) throw new Error("Backend does not return the full walk-in history");
 
-      // Fetch data for all accounts
-      const salesPromises = accountIds.map(id => 
-        api.get(`${Endpoints.sales}/history/${id}`).catch(() => ({ data: [] }))
-      );
-      
-      // ⭐ Fetch jar tracking based on combined view setting
-      let jarPromises;
-      if (showCombined && accountIds.length > 1) {
-        // Combined view: fetch for all linked accounts
-        jarPromises = accountIds.map(id => 
-          api.get(`${Endpoints.jarTracking}?customer_id=${id}`).catch(() => ({ data: [] }))
-        );
+        setSaleRecords(data.sales);
+        setPayments(data.payments);
+        setAdvance(0);
+        setJarDue(data.jar_due || 0);
+        setLastPayment(data.last_payment || null);
       } else {
-        // Individual view: fetch only for current customer
-        jarPromises = [api.get(`${Endpoints.jarTracking}?customer_id=${customer.id}`).catch(() => ({ data: [] }))];
+        const { data: linked } = await api.get(Endpoints.linkedAccounts(customer.id));
+        const group = [linked.parent, ...linked.children];
+        const accounts = showCombined ? group : group.filter((a: any) => a.id === customer.id);
+
+        const load = (path: (id: number) => string) =>
+          Promise.all(accounts.map((a: any) => api.get(path(a.id)).then((res) => res.data || [])));
+        const [salesLists, paymentLists, jarLists] = await Promise.all([
+          load((id) => `${Endpoints.sales}/history/${id}`),
+          load((id) => `${Endpoints.payments}?customer_id=${id}`),
+          load((id) => `${Endpoints.jarTracking}?customer_id=${id}`),
+        ]);
+        if (isStale()) return;
+
+        const nameOf = new Map(accounts.map((a: any) => [a.id, a.name]));
+        const allPayments = paymentLists.flat();
+        setLinkedAccounts(linked);
+        setSaleRecords(salesLists.flat().map((s: any) => ({ ...s, account_name: nameOf.get(s.customer_id) })));
+        setPayments(allPayments.map((p: any) => ({ ...p, account_name: nameOf.get(p.customer_id) })));
+        setAdvance(accounts.reduce((sum: number, a: any) => sum + (a.advance_payment || 0), 0));
+        setJarDue(jarLists.flat().reduce((sum: number, j: any) => sum + (j.current_due_jars || 0), 0));
+        setLastPayment([...allPayments].sort(byNewest)[0] || null);
       }
-      
-      const payPromises = accountIds.map(id => 
-        api.get(`${Endpoints.payments}?customer_id=${id}`).catch(() => ({ data: [] }))
-      );
-
-      const [salesResults, jarResults, payResults] = await Promise.all([
-        Promise.all(salesPromises),
-        Promise.all(jarPromises),
-        Promise.all(payPromises)
-      ]);
-
-      // Combine all sales from all accounts
-      const allSalesData = salesResults.flatMap(res => res.data || []);
-      const allPaymentsData = payResults.flatMap(res => res.data || []);
-      
-      // ⭐ DEBUG: Log raw sales data from API
-      console.log('🔍 Raw Sales Data from API:', allSalesData.map(s => ({
-        id: s.id,
-        customer_id: s.customer_id,
-        date: s.date,
-        total_cost: s.total_cost,
-        amount_paid: s.amount_paid,
-        due_amount: s.due_amount
-      })));
-      
-      // Create payment-only records
-      const paymentOnlyRecords = allPaymentsData.map((payment: any) => ({
-        id: `payment-${payment.id}`,
-        date: payment.date,
-        total_jars: 0,
-        total_cost: 0,
-        amount_paid: payment.amount_paid,
-        due_amount: 0,
-        isPaymentOnly: true,
-        customer_id: payment.customer_id, // ⭐ Keep track of which account
-      }));
-      
-      // Add customer_name to sales for combined view
-      const salesWithNames = allSalesData.map((sale: any) => {
-        if (showCombined && linkedAccounts) {
-          const account = [linkedAccounts.parent, ...linkedAccounts.children]
-            .find((acc: any) => acc.id === sale.customer_id);
-          return {
-            ...sale,
-            account_name: account?.name || '',
-            // ⭐ ENSURE due_amount is preserved (fix for display issue)
-            due_amount: sale.due_amount || 0
-          };
-        }
-        return {
-          ...sale,
-          due_amount: sale.due_amount || 0
-        };
-      });
-      
-      // Merge sales and payment-only records
-      const allRecords = [...salesWithNames, ...paymentOnlyRecords];
-      setAllSales(allRecords);
-
-      // Apply initial filter
-      applyBillFilter(allRecords, billFilter);
-
-      // Calculate jar due based on combined view setting
-      let totalJarDue = 0;
-      for (const jarRes of jarResults) {
-        const jarData = jarRes.data || [];
-        for (const jt of jarData) {
-          totalJarDue += jt.current_due_jars || 0;
-        }
-      }
-      setJarDue(totalJarDue);
-
-      // Get latest payment from all accounts
-      if (allPaymentsData.length > 0) {
-        const latest = allPaymentsData.sort((a: any, b: any) => 
-          new Date(b.date).getTime() - new Date(a.date).getTime()
-        )[0];
-        setLastPayment(latest);
-      } else {
-        setLastPayment(null);
-      }
+      setLoadState("ready");
     } catch (err) {
-      console.error("Error fetching profile data:", err);
+      if (isStale()) return;
+      console.error("Error loading bill:", err);
+      setLoadState("error");
+      toast.error("Failed to load the bill");
     }
   };
 
-  // Apply bill filter
-  const applyBillFilter = (allSalesData: any[], filter: "all" | "dues" | "dues+3" | "payments") => {
-    let filtered = [...allSalesData];
-
-    if (filter === "dues") {
-      // Only show sales with due amount > 0
-      filtered = filtered.filter((s: any) => s.due_amount > 0);
-    } else if (filter === "dues+3") {
-      // Show dues + 3 most recent paid sales
-      const duesales = filtered.filter((s: any) => s.due_amount > 0);
-      const paidSales = filtered
-        .filter((s: any) => s.due_amount === 0)
-        .sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime())
-        .slice(0, 3);
-      filtered = [...duesales, ...paidSales].sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    } else if (filter === "payments") {
-      // Only show payment records
-      filtered = filtered.filter((s: any) => s.isPaymentOnly === true);
-    }
-    // "all" shows everything
-
-    // ⭐ SORT BY DATE (newest first)
-    filtered.sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime());
-
-    setSales(filtered);
-    
-    // Calculate total based on filter
-    if (filter === "payments") {
-      // For payments filter, show total payments received
-      setTotalDue(filtered.reduce((sum: number, s: any) => sum + (s.amount_paid || 0), 0));
-    } else {
-      setTotalDue(filtered.reduce((sum: number, s: any) => sum + s.due_amount, 0));
-    }
-    
-    // ⭐ DEBUG: Log filtered sales to console
-    console.log('🔍 Filtered Sales:', filtered.map(s => ({
-      id: s.id,
-      date: s.date,
-      account_name: s.account_name,
-      due_amount: s.due_amount,
-      isPaymentOnly: s.isPaymentOnly
-    })));
-  };
-
-  // Handle filter change
   useEffect(() => {
-    if (allSales.length > 0) {
-      applyBillFilter(allSales, billFilter);
-    }
-  }, [billFilter]);
+    if (isOpen) loadBill();
+  }, [isOpen, disableEdit, showCombined]);
 
-  // ⭐ NEW: Refetch when combined toggle changes
-  useEffect(() => {
-    if (isOpen && !disableEdit && customer?.id) {
-      fetchProfileData();
-    }
-  }, [showCombined]);
+  const totalDue = saleRecords.reduce((sum, s) => sum + (s.due_amount || 0), 0);
+  const bill = useMemo(
+    () => buildMonthlyBill({ sales: saleRecords, payments, advance }),
+    [saleRecords, payments, advance]
+  );
 
-  // Separate effect for initial load and linkedAccounts changes
-  useEffect(() => {
-    if (!isOpen) return;
-
-    if (disableEdit) {
-      fetchWalkinBill();
-    } else {
-      fetchProfileData();
-      fetchLinkedAccounts();
-    }
-  }, [isOpen, disableEdit]);
-
-  // ⭐ NEW: Fetch linked accounts
-  const fetchLinkedAccounts = async () => {
-    if (!customer?.id) return;
-
-    try {
-      const res = await api.get(Endpoints.linkedAccounts(customer.id));
-      setLinkedAccounts(res.data);
-      
-      // If we have linked accounts and combined view is on, refetch profile data
-      if (res.data && res.data.total_accounts > 1 && showCombined) {
-        await fetchProfileData();
-      }
-    } catch (err) {
-      console.error("Failed to fetch linked accounts:", err);
-    }
-  };
+  // Lists for checking on screen. Only the monthly bill is printed or shared.
+  const listRows = (
+    billView === "payments"
+      ? payments.map((p) => ({ ...p, id: `payment-${p.id}`, isPaymentOnly: true }))
+      : saleRecords.filter((s) => s.due_amount > 0)
+  ).sort(byNewest);
+  const dailyEntries = useMemo(() => buildDailyEntries(saleRecords, payments), [saleRecords, payments]);
+  const showAccounts = showCombined && linkedAccounts?.total_accounts > 1;
+  const paymentsTotal = payments.reduce((sum, p) => sum + (p.amount_paid || 0), 0);
 
   // ⭐ NEW: Handle unlink
   const handleUnlink = async () => {
@@ -291,7 +145,7 @@ export default function ProfilePopup({
       setLocalCustomer(updatedCustomer);
       onUpdateCustomerFromPopup(updatedCustomer);
       
-      await fetchLinkedAccounts(); // Refresh linked accounts state (will also refetch profile data)
+      await loadBill();
       await refreshAll(); // Refresh customer list
     } catch (err: any) {
       toast.error(err?.response?.data?.detail || "Failed to unlink account");
@@ -299,104 +153,79 @@ export default function ProfilePopup({
   };
 
   // -------------------------------------------------------------
-  // Generate PDF Element (shared by Print & WhatsApp)
+  // Print and WhatsApp: always the monthly bill, whichever list is on screen
   // -------------------------------------------------------------
-  const generatePDFElement = () => {
-    if (!printRef.current) return null;
+  const canShareBill = () => {
+    if (loadState !== "ready") {
+      toast.error(loadState === "loading" ? "Bill is still loading" : "Bill could not be loaded");
+      return false;
+    }
+    if (bill.reconciled) return true;
+    return confirm(
+      `Sales and payments don't match the due by ${formatRupees(Math.abs(bill.difference))}. ` +
+        "This bill lists unpaid sales only. Share it anyway?"
+    );
+  };
+
+  // Finishes the PDF here because html2pdf workers are thenable: returning one
+  // from an async function would resolve it to undefined.
+  const createPDF = async (output: "save" | "blob") => {
+    const html2pdf = (await import("html2pdf.js")).default;
+    if (!printRef.current) throw new Error("Bill is not on the page");
 
     const el = printRef.current.cloneNode(true) as HTMLElement;
-
-    // Add AQUA TASTY header at the top
-    const header = document.createElement("div");
-    header.style.textAlign = "center";
-    header.style.marginBottom = "30px";
-    header.innerHTML = `
-      <h1 style="font-size: 32px; font-weight: bold; color: #045b68; margin: 0;">AQUAA TASTY</h1>
-      <p style="font-size: 12px; color: #666; margin-top: 15px;">Water Plant & Jar Sales</p>
-    `;
-    el.insertBefore(header, el.firstChild);
-
-    // Hide filter dropdown in PDF
-    const filterDropdown = el.querySelector('select');
-    if (filterDropdown) {
-      (filterDropdown as HTMLElement).style.display = 'none';
-    }
-
-    const footer = document.createElement("div");
-    footer.style.textAlign = "center";
-    footer.style.marginTop = "20px";
-    footer.style.fontSize = "10px";
+    const footer = document.createElement("p");
+    footer.style.cssText = "text-align:center;margin-top:20px;font-size:10px;color:#666";
     footer.innerText = `Generated • ${new Date().toLocaleString("en-IN")}`;
     el.appendChild(footer);
 
-    return el;
+    const worker = (html2pdf() as any)
+      .from(el)
+      .set({
+        margin: 24,
+        filename: `${localCustomer.name}_bill.pdf`,
+        image: { type: "jpeg", quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: "pt", format: "a4", orientation: "portrait" },
+        pagebreak: { mode: ["css", "legacy"], avoid: ["tr", "h4"] },
+      });
+
+    // html2canvas measures text with an image it adds to the page. Tailwind makes
+    // images block-level, which throws that off and prints text too low.
+    const style = document.createElement("style");
+    style.textContent = "body > div > img { display: inline !important; }";
+    document.head.appendChild(style);
+    try {
+      return await (output === "save" ? worker.save() : worker.outputPdf("blob"));
+    } finally {
+      style.remove();
+    }
   };
 
-  // -------------------------------------------------------------
-  // Print
-  // -------------------------------------------------------------
   const handlePrint = async () => {
-    if (typeof window === "undefined") return;
-
+    if (!canShareBill()) return;
     toast.loading("Generating PDF...", { id: "pdf" });
 
     try {
-      const html2pdf = (await import("html2pdf.js")).default;
-      const el = generatePDFElement();
-      if (!el) return;
-
-      await (html2pdf() as any)
-        .from(el)
-        .set({
-          margin: 10,
-          filename: `${localCustomer.name}_bill.pdf`,
-          image: { type: "jpeg", quality: 1 },
-          html2canvas: { scale: 1.4, useCORS: true },
-          jsPDF: { unit: "pt", format: "a4", orientation: "portrait" },
-        })
-        .save();
-
+      await createPDF("save");
       toast.success("PDF downloaded!", { id: "pdf" });
     } catch (err) {
+      console.error("PDF error:", err);
       toast.error("Failed to generate PDF", { id: "pdf" });
     }
   };
 
-  // -------------------------------------------------------------
-  // Share to WhatsApp
-  // -------------------------------------------------------------
   const handleWhatsAppShare = async () => {
-    if (typeof window === "undefined") return;
-
+    if (!canShareBill()) return;
     toast.loading("Preparing PDF for WhatsApp...", { id: "whatsapp" });
 
     try {
-      const html2pdf = (await import("html2pdf.js")).default;
-      const el = generatePDFElement();
-      if (!el) return;
-
-      // Generate PDF as blob
-      const pdf = await (html2pdf() as any)
-        .from(el)
-        .set({
-          margin: 10,
-          filename: `${localCustomer.name}_bill.pdf`,
-          image: { type: "jpeg", quality: 1 },
-          html2canvas: { scale: 1.4, useCORS: true },
-          jsPDF: { unit: "pt", format: "a4", orientation: "portrait" },
-        })
-        .outputPdf('blob');
-
-      // Create file from blob
+      const pdf = await createPDF("blob");
       const file = new File([pdf], `${localCustomer.name}_bill.pdf`, { type: "application/pdf" });
+      const message = billMessage(localCustomer.name, bill, jarDue);
 
-      // Check if Web Share API is available
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: `Bill - ${localCustomer.name}`,
-          text: `Bill for ${localCustomer.name}\nTotal Due: ₹${totalDue.toFixed(2)}\nJars Due: ${jarDue}`,
-        });
+        await navigator.share({ files: [file], title: `Bill - ${localCustomer.name}`, text: message });
         toast.success("Shared successfully!", { id: "whatsapp" });
       } else {
         // Fallback: Download PDF and open WhatsApp with text
@@ -406,18 +235,8 @@ export default function ProfilePopup({
         link.click();
         URL.revokeObjectURL(link.href);
 
-        // Open WhatsApp with message
         const phone = localCustomer.phone?.replace(/\D/g, "") || "";
-        const message = encodeURIComponent(
-          `Hi ${localCustomer.name},\n\nYour bill from AQUAA TASTY:\nTotal Due: ₹${totalDue.toFixed(2)}\nJars Due: ${jarDue}\n\nPlease check the attached PDF for details.\n\nThank you!`
-        );
-
-        const whatsappUrl = phone 
-          ? `https://wa.me/${phone}?text=${message}`
-          : `https://wa.me/?text=${message}`;
-        
-        window.open(whatsappUrl, "_blank");
-        
+        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, "_blank");
         toast.success("PDF downloaded! Opening WhatsApp...", { id: "whatsapp" });
       }
     } catch (err) {
@@ -432,19 +251,39 @@ export default function ProfilePopup({
   const handleDelete = async () => {
     if (disableEdit) return;
 
+    if (loadState !== "ready") {
+      toast.error("Wait for the bill to load, then try again.");
+      return;
+    }
+    if (linkedAccounts?.total_accounts > 1) {
+      toast.error("This account is linked. Unlink it before deleting.");
+      return;
+    }
     if (totalDue > 0 || jarDue > 0) {
-      toast.error("Cannot delete. Pending dues/jars exist.");
+      const pending = [
+        totalDue > 0 && `${formatRupees(totalDue)} due`,
+        jarDue > 0 && `${jarDue} jar(s) to return`,
+      ].filter(Boolean);
+      toast.error(`Cannot delete: ${pending.join(" and ")}. Clear this first.`);
       return;
     }
 
-    if (!confirm(`Delete ${localCustomer.name}?`)) return;
+    const history =
+      `${saleRecords.length} sale(s) and ${payments.length} payment(s) worth ${formatRupees(paymentsTotal)}` +
+      (advance > 0 ? `, and an advance of ${formatRupees(advance)}` : "");
+    if (
+      !confirm(
+        `Permanently delete ${localCustomer.name}?\n\nThis also deletes ${history}, ` +
+          "plus jar records and reminders. Your past sales and income totals will go down. This cannot be undone."
+      )
+    ) return;
 
     try {
       await api.delete(`${Endpoints.customers}/${customer.id}`);
       toast.success("Customer deleted!");
       onClose();
-    } catch (err) {
-      toast.error("Delete failed");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Delete failed");
     }
   };
 
@@ -585,8 +424,8 @@ export default function ProfilePopup({
               </div>
             </div>
 
-            {/* Content */}            {/* Content */}
-            <div ref={printRef} className="p-5 overflow-y-auto text-sm flex-1 space-y-4">
+            {/* Content */}
+            <div className="p-5 overflow-y-auto text-sm flex-1 space-y-4">
 
               {/* Customer Info */}
               <div className="bg-gray-50 dark:bg-[#0C3C40] rounded-2xl p-4">
@@ -599,9 +438,9 @@ export default function ProfilePopup({
                 <p><strong>Delivery Type:</strong> {localCustomer.delivery_type}</p>
                 <p><strong>Fixed Price:</strong> ₹{localCustomer.fixed_price_per_jar || "—"}</p>
                 <p><strong>Jars Due:</strong> {jarDue}</p>
-                {localCustomer.advance_payment > 0 && (
+                {advance > 0 && (
                   <p className="text-green-600 dark:text-green-400 font-semibold">
-                    <strong>Advance Payment:</strong> ₹{localCustomer.advance_payment?.toFixed(2) || "0.00"}
+                    <strong>Advance Payment:</strong> {formatRupees(advance)}
                   </p>
                 )}
               </div>
@@ -610,7 +449,7 @@ export default function ProfilePopup({
               <div className="bg-white dark:bg-[#0C3C40] rounded-2xl shadow p-4">
                 <div className="flex justify-between items-center mb-3 gap-3 flex-wrap">
                   <h3 className="text-lg font-medium text-[#045b68] dark:text-[#B4F2EE]">
-                    Outstanding Bills
+                    Bill
                   </h3>
 
                   <div className="flex items-center gap-3">
@@ -631,18 +470,109 @@ export default function ProfilePopup({
 
                     {/* Filter Dropdown */}
                     <select
-                      value={billFilter}
-                      onChange={(e) => setBillFilter(e.target.value as "all" | "dues" | "dues+3" | "payments")}
+                      value={billView}
+                      onChange={(e) => setBillView(e.target.value as BillView)}
                       className="px-3 py-1 text-sm border rounded-lg bg-white dark:bg-[#062E33] dark:text-white"
                     >
+                      <option value="bill">Monthly Bill</option>
                       <option value="dues">Only Dues</option>
-                      <option value="dues+3">Dues + 3 Entries</option>
                       <option value="payments">Only Payments</option>
-                      <option value="all">All Time</option>
+                      <option value="all">All Entries</option>
                     </select>
                   </div>
                 </div>
 
+                {loadState !== "ready" && (
+                  <div className="text-center p-4 text-gray-500 dark:text-gray-300">
+                    {loadState === "loading" ? (
+                      "Loading bill..."
+                    ) : (
+                      <>
+                        Could not load the bill.{" "}
+                        <button onClick={loadBill} className="underline text-[#045b68] dark:text-[#B4F2EE]">
+                          Try again
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {loadState === "ready" && !bill.reconciled && (
+                  <p className="mb-3 rounded-lg bg-amber-50 text-amber-800 px-3 py-2">
+                    Sales and payments don&apos;t match the due by {formatRupees(Math.abs(bill.difference))}, so
+                    the bill lists unpaid sales only.{" "}
+                    {!showCombined && linkedAccounts?.total_accounts > 1
+                      ? "Linked accounts share payments: tick Combined for the full bill."
+                      : "Check this customer's entries before sharing."}
+                  </p>
+                )}
+
+                {/* Stays on the page while hidden, so Print and WhatsApp can always use it */}
+                <div className={loadState === "ready" && billView === "bill" ? "" : "hidden"}>
+                  <MonthlyBill ref={printRef} bill={bill} customer={localCustomer} jarsDue={jarDue} />
+                </div>
+
+                {loadState === "ready" && billView === "all" && (
+                  <table className="w-full text-[13px] border-collapse">
+                    <thead>
+                      <tr>
+                        <th className="text-left py-2 pr-1">Date</th>
+                        <th className="text-right py-2 pl-1">Jars</th>
+                        <th className="text-right py-2 pl-1">Sales</th>
+                        <th className="text-right py-2 pl-1">Paid</th>
+                        {/* Without matching records a running balance would contradict the due */}
+                        {bill.reconciled && <th className="text-right py-2 pl-1">Balance</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {dailyEntries.map((d) => (
+                        <tr
+                          key={d.key}
+                          className={`border-b border-gray-200 dark:border-gray-700 ${
+                            d.paid > 0 ? "text-green-700 dark:text-green-400" : ""
+                          }`}
+                        >
+                          <td className="py-2 pr-1">
+                            <span className="whitespace-nowrap">{d.label}</span>
+                            {showAccounts && (
+                              <span className="block text-xs text-gray-500 dark:text-gray-400">{d.account}</span>
+                            )}
+                          </td>
+                          <td className="text-right py-2 pl-1">{d.jars || "–"}</td>
+                          <td className="text-right py-2 pl-1">{d.sales ? formatRupees(d.sales) : "–"}</td>
+                          <td className="text-right py-2 pl-1">{d.paid ? formatRupees(d.paid) : "–"}</td>
+                          {bill.reconciled && <td className="text-right py-2 pl-1">{balanceText(d.balance)}</td>}
+                        </tr>
+                      ))}
+                      {dailyEntries.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="text-center p-4 text-gray-500 dark:text-gray-300">
+                            No entries yet
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                    {dailyEntries.length > 0 && (
+                      <tfoot>
+                        <tr className="font-semibold border-t border-gray-300 dark:border-gray-700">
+                          <td className="py-2 pr-1">Total</td>
+                          <td className="text-right py-2 pl-1">
+                            {dailyEntries.reduce((sum, d) => sum + d.jars, 0)}
+                          </td>
+                          <td className="text-right py-2 pl-1">
+                            {formatRupees(dailyEntries.reduce((sum, d) => sum + d.sales, 0))}
+                          </td>
+                          <td className="text-right py-2 pl-1">{formatRupees(paymentsTotal)}</td>
+                          {bill.reconciled && (
+                            <td className="text-right py-2 pl-1">{balanceText(dailyEntries[0].balance)}</td>
+                          )}
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                )}
+
+                {loadState === "ready" && (billView === "dues" || billView === "payments") && (
                 <table className="w-full text-sm border-collapse">
                   <thead>
                     <tr>
@@ -658,7 +588,7 @@ export default function ProfilePopup({
                   </thead>
 
                   <tbody>
-                    {sales.map((s) => (
+                    {listRows.map((s) => (
                       <tr key={s.id} className="border-b border-gray-200 dark:border-gray-700">
                         {showCombined && linkedAccounts && linkedAccounts.total_accounts > 1 && (
                           <td className="p-2 text-xs text-gray-600 dark:text-gray-400">
@@ -687,7 +617,7 @@ export default function ProfilePopup({
                       </tr>
                     ))}
 
-                    {sales.length === 0 && (
+                    {listRows.length === 0 && (
                       <tr>
                         <td colSpan={showCombined && linkedAccounts && linkedAccounts.total_accounts > 1 ? 6 : 5} className="text-center p-4 text-gray-500 dark:text-gray-300">
                           No bills to display 🎉
@@ -696,7 +626,7 @@ export default function ProfilePopup({
                     )}
                   </tbody>
 
-                  {sales.length > 0 && (
+                  {listRows.length > 0 && (
                     <tfoot>
                       <tr className="font-semibold border-t border-gray-300 dark:border-gray-700">
                         {showCombined && linkedAccounts && linkedAccounts.total_accounts > 1 && (
@@ -704,16 +634,17 @@ export default function ProfilePopup({
                         )}
                         <td className="p-2">Total</td>
                         <td className="text-center p-2 text-blue-700">
-                          {billFilter !== "payments" ? sales.reduce((sum: number, s: any) => sum + (s.total_jars || 0), 0) : "—"}
+                          {billView !== "payments" ? listRows.reduce((sum: number, s: any) => sum + (s.total_jars || 0), 0) : "—"}
                         </td>
                         <td></td><td></td>
-                        <td className={`text-center p-2 ${billFilter === "payments" ? "text-green-700" : "text-red-700"}`}>
-                          {billFilter === "payments" ? `₹${totalDue.toFixed(2)} Received` : `₹${totalDue.toFixed(2)}`}
+                        <td className={`text-center p-2 ${billView === "payments" ? "text-green-700" : "text-red-700"}`}>
+                          {billView === "payments" ? `₹${paymentsTotal.toFixed(2)} Received` : `₹${totalDue.toFixed(2)}`}
                         </td>
                       </tr>
                     </tfoot>
                   )}
                 </table>
+                )}
               </div>
 
               {/* Last Payment */}
@@ -766,7 +697,7 @@ export default function ProfilePopup({
               customer={customer}
               allCustomers={allCustomers}
               onLinked={() => {
-                fetchLinkedAccounts();
+                loadBill();
                 refreshAll();
               }}
             />
