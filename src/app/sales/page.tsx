@@ -14,7 +14,7 @@ import { Calendar } from "lucide-react";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { startOfDay, endOfDay, isSameDay, subDays } from "date-fns";
-import { toast } from "react-hot-toast/headless";
+import { toast } from "react-hot-toast";
 import { AnimatePresence, motion } from "framer-motion";
 
 type Sale = {
@@ -614,12 +614,12 @@ export default function SalesPage() {
           try {
             // Map frontend actions to backend actions
             const backendAction = action === "keep_payment" ? "advance" : action;
-            await api.delete(`${Endpoints.saleById(selectedSale.id)}?action=${backendAction}`);
+            const { data } = await api.delete(`${Endpoints.saleById(selectedSale.id)}?action=${backendAction}`);
             
             const actionMessages: Record<string, string> = {
               advance: "Sale deleted. Amount added to advance.",
               settle_dues: "Sale deleted. Amount used to settle dues.",
-              delete_payment: "Sale and payment deleted.",
+              delete_payment: data.message, // Says whether a payment was deleted
               keep_payment: "Sale deleted. Payment kept (added to advance/settled dues)."
             };
             toast.success(actionMessages[action]);

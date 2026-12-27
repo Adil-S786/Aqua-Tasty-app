@@ -11,6 +11,7 @@ import AddCustomerSheet from "@/components/customers/AddCustomerSheet";
 import ProfilePopup from "@/components/customers/ProfilePopup"; // ✅ NEW
 import api from "@/lib/api";
 import { Endpoints } from "@/config/endpoints";
+import { linkedIds } from "@/lib/linkedAccounts";
 import toast from "react-hot-toast";
 
 type Customer = {
@@ -271,10 +272,35 @@ export default function CustomersPage() {
         }
     };
 
+    // Linked accounts share dues, so any of them can pay for the group
+    const openPayDue = (customer: { id: number; name: string }) => {
+        const ids = linkedIds(customer.id, customers);
+        if (!sales.some((s) => s.customer_id && ids.includes(s.customer_id) && s.due_amount > 0)) {
+            alert("No pending due found for this customer.");
+            return;
+        }
+        setPayTargetSale({
+            id: 0,
+            customer_id: customer.id,
+            customer_name: customer.name,
+            profile_name: customer.name,
+            total_jars: 0,
+            our_jars: 0,
+            total_cost: 0,
+            amount_paid: 0,
+            due_amount: 0,
+            date: new Date().toISOString(),
+        } as Sale);
+        setPaySheetOpen(true);
+    };
+
     const beginPayDue = (row: Row) => {
-        const filterFn = row.is_profiled
-            ? (s: Sale) => s.customer_id === row.id && s.due_amount > 0
-            : (s: Sale) => !s.customer_id && s.customer_name === row.name && s.due_amount > 0;
+        if (row.is_profiled && row.id) {
+            openPayDue({ id: row.id, name: row.name });
+            return;
+        }
+
+        const filterFn = (s: Sale) => !s.customer_id && s.customer_name === row.name && s.due_amount > 0;
 
         const dueSale = sales
             .filter(filterFn)
@@ -605,14 +631,10 @@ export default function CustomersPage() {
                 <ProfilePopup
                     key={`profile-${selectedCustomer.id}`}
                     isOpen={profileOpen}
-                    onClose={async () => {
+                    onClose={() => {
                         setProfileOpen(false);
-                        await refreshAll();
-
-                        if (selectedCustomer?.id) {
-                            const fresh = customers.find(c => c.id === selectedCustomer.id);
-                            if (fresh) setSelectedCustomer({ ...fresh });
-                        }
+                        // Don't touch selectedCustomer after this: another profile may be open by then
+                        refreshAll();
                     }}
                     customer={{ ...selectedCustomer }}
                     refreshAll={refreshAll}
@@ -638,27 +660,7 @@ export default function CustomersPage() {
 
                     onPayDueClick={(cust) => {
                         setProfileOpen(false);
-
-                        const dueSale = sales
-                            .filter(
-                                (s) =>
-                                    (cust.id
-                                        ? s.customer_id === cust.id
-                                        : s.customer_name === cust.name) &&
-                                    s.due_amount > 0
-                            )
-                            .sort(
-                                (a, b) =>
-                                    new Date(b.date).getTime() -
-                                    new Date(a.date).getTime()
-                            )[0];
-
-                        if (dueSale) {
-                            setPayTargetSale(dueSale);
-                            setPaySheetOpen(true);
-                        } else {
-                            alert("No pending due found for this customer.");
-                        }
+                        openPayDue(cust);
                     }}
                 />
             )}

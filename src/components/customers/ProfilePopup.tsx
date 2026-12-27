@@ -137,8 +137,11 @@ export default function ProfilePopup({
     if (!confirm(`Unlink ${customer.name} from its parent account?`)) return;
 
     try {
-      await api.post(Endpoints.unlinkCustomer(customer.id));
-      toast.success("Account unlinked successfully!");
+      const { data } = await api.post(Endpoints.unlinkCustomer(customer.id));
+      toast.success(
+        "Account unlinked successfully!" +
+          (data.advance_moved > 0 ? ` ${formatRupees(data.advance_moved)} advance moved to it.` : "")
+      );
       
       // Update local customer state to remove parent_customer_id
       const updatedCustomer = { ...localCustomer, parent_customer_id: null };
@@ -246,11 +249,9 @@ export default function ProfilePopup({
   };
 
   // -------------------------------------------------------------
-  // Delete (blocked in walk-in mode)
+  // Delete a customer or walk-in with their whole history
   // -------------------------------------------------------------
   const handleDelete = async () => {
-    if (disableEdit) return;
-
     if (loadState !== "ready") {
       toast.error("Wait for the bill to load, then try again.");
       return;
@@ -279,9 +280,10 @@ export default function ProfilePopup({
     ) return;
 
     try {
-      await api.delete(`${Endpoints.customers}/${customer.id}`);
-      toast.success("Customer deleted!");
+      await api.delete(disableEdit ? Endpoints.deleteWalkin(customer.name) : Endpoints.customerById(customer.id));
+      toast.success(disableEdit ? "Walk-in deleted!" : "Customer deleted!");
       onClose();
+      if (disableEdit) await refreshAll(); // The profile's onClose already refreshes
     } catch (err: any) {
       toast.error(err?.response?.data?.detail || "Delete failed");
     }
@@ -390,28 +392,26 @@ export default function ProfilePopup({
                   </>
                 )}
 
-                {/* Edit & Delete (only for profiled customers) */}
-                {!disableEdit && (
-                  <>
-                    <div className="w-px h-6 bg-gray-300 dark:bg-gray-600 mx-1" />
-                    
-                    <button
-                      onClick={() => setEditOpen(true)}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500 text-white hover:bg-amber-600 text-sm transition-colors"
-                    >
-                      <Edit size={16} />
-                      Edit
-                    </button>
+                <div className="w-px h-6 bg-gray-300 dark:bg-gray-600 mx-1" />
 
-                    <button
-                      onClick={handleDelete}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 text-sm transition-colors"
-                    >
-                      <Trash2 size={16} />
-                      Delete
-                    </button>
-                  </>
+                {/* Edit (only for profiled customers) */}
+                {!disableEdit && (
+                  <button
+                    onClick={() => setEditOpen(true)}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500 text-white hover:bg-amber-600 text-sm transition-colors"
+                  >
+                    <Edit size={16} />
+                    Edit
+                  </button>
                 )}
+
+                <button
+                  onClick={handleDelete}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 text-sm transition-colors"
+                >
+                  <Trash2 size={16} />
+                  Delete
+                </button>
 
                 {/* Close Button */}
                 <div className="w-px h-6 bg-gray-300 dark:bg-gray-600 mx-1" />
@@ -425,7 +425,7 @@ export default function ProfilePopup({
             </div>
 
             {/* Content */}
-            <div className="p-5 overflow-y-auto text-sm flex-1 space-y-4">
+            <div className="p-3 sm:p-5 overflow-y-auto text-sm flex-1 space-y-4">
 
               {/* Customer Info */}
               <div className="bg-gray-50 dark:bg-[#0C3C40] rounded-2xl p-4">
@@ -446,7 +446,7 @@ export default function ProfilePopup({
               </div>
 
               {/* Bills */}
-              <div className="bg-white dark:bg-[#0C3C40] rounded-2xl shadow p-4">
+              <div className="bg-white dark:bg-[#0C3C40] rounded-2xl shadow p-3 sm:p-4">
                 <div className="flex justify-between items-center mb-3 gap-3 flex-wrap">
                   <h3 className="text-lg font-medium text-[#045b68] dark:text-[#B4F2EE]">
                     Bill
@@ -513,7 +513,8 @@ export default function ProfilePopup({
                 </div>
 
                 {loadState === "ready" && billView === "all" && (
-                  <table className="w-full text-[13px] border-collapse">
+                  <div className="overflow-x-auto">
+                  <table className="w-full text-xs min-[380px]:text-[13px] border-collapse">
                     <thead>
                       <tr>
                         <th className="text-left py-2 pr-1">Date</th>
@@ -570,48 +571,47 @@ export default function ProfilePopup({
                       </tfoot>
                     )}
                   </table>
+                  </div>
                 )}
 
                 {loadState === "ready" && (billView === "dues" || billView === "payments") && (
-                <table className="w-full text-sm border-collapse">
+                <div className="overflow-x-auto">
+                <table className="w-full text-xs min-[380px]:text-[13px] border-collapse">
                   <thead>
                     <tr>
-                      {showCombined && linkedAccounts && linkedAccounts.total_accounts > 1 && (
-                        <th className="text-left p-2">Account</th>
-                      )}
-                      <th className="text-left p-2">Date</th>
-                      <th className="text-center p-2">Jars</th>
-                      <th className="text-center p-2">Total</th>
-                      <th className="text-center p-2">Paid</th>
-                      <th className="text-center p-2">Due</th>
+                      <th className="text-left py-2 px-1">Date</th>
+                      <th className="text-center py-2 px-1">Jars</th>
+                      <th className="text-center py-2 px-1">Total</th>
+                      <th className="text-center py-2 px-1">Paid</th>
+                      <th className="text-center py-2 px-1">Due</th>
                     </tr>
                   </thead>
 
                   <tbody>
                     {listRows.map((s) => (
                       <tr key={s.id} className="border-b border-gray-200 dark:border-gray-700">
-                        {showCombined && linkedAccounts && linkedAccounts.total_accounts > 1 && (
-                          <td className="p-2 text-xs text-gray-600 dark:text-gray-400">
-                            {s.account_name || '—'}
-                          </td>
-                        )}
-                        <td className="p-2">
-                          {new Date(s.date).toLocaleDateString("en-IN", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "2-digit",
-                          })}
+                        <td className="py-2 px-1">
+                          <span className="whitespace-nowrap">
+                            {new Date(s.date).toLocaleDateString("en-IN", {
+                              day: "2-digit",
+                              month: "short",
+                              year: "2-digit",
+                            })}
+                          </span>
+                          {showAccounts && (
+                            <span className="block text-xs text-gray-500 dark:text-gray-400">{s.account_name}</span>
+                          )}
                         </td>
-                        <td className="text-center p-2 text-blue-600">
+                        <td className="text-center py-2 px-1 text-blue-600">
                           {s.isPaymentOnly ? "—" : (s.total_jars || 0)}
                         </td>
-                        <td className="text-center p-2">
+                        <td className="text-center py-2 px-1">
                           {s.isPaymentOnly ? "—" : `₹${s.total_cost}`}
                         </td>
-                        <td className="text-center p-2 text-green-600">
+                        <td className="text-center py-2 px-1 text-green-600">
                           ₹{s.amount_paid}
                         </td>
-                        <td className="text-center p-2 text-red-600 font-semibold">
+                        <td className="text-center py-2 px-1 text-red-600 font-semibold">
                           {s.isPaymentOnly ? "—" : `₹${Number(s.due_amount || 0).toFixed(0)}`}
                         </td>
                       </tr>
@@ -619,7 +619,7 @@ export default function ProfilePopup({
 
                     {listRows.length === 0 && (
                       <tr>
-                        <td colSpan={showCombined && linkedAccounts && linkedAccounts.total_accounts > 1 ? 6 : 5} className="text-center p-4 text-gray-500 dark:text-gray-300">
+                        <td colSpan={5} className="text-center p-4 text-gray-500 dark:text-gray-300">
                           No bills to display 🎉
                         </td>
                       </tr>
@@ -629,21 +629,19 @@ export default function ProfilePopup({
                   {listRows.length > 0 && (
                     <tfoot>
                       <tr className="font-semibold border-t border-gray-300 dark:border-gray-700">
-                        {showCombined && linkedAccounts && linkedAccounts.total_accounts > 1 && (
-                          <td className="p-2"></td>
-                        )}
-                        <td className="p-2">Total</td>
-                        <td className="text-center p-2 text-blue-700">
+                        <td className="py-2 px-1">Total</td>
+                        <td className="text-center py-2 px-1 text-blue-700">
                           {billView !== "payments" ? listRows.reduce((sum: number, s: any) => sum + (s.total_jars || 0), 0) : "—"}
                         </td>
                         <td></td><td></td>
-                        <td className={`text-center p-2 ${billView === "payments" ? "text-green-700" : "text-red-700"}`}>
+                        <td className={`text-center py-2 px-1 ${billView === "payments" ? "text-green-700" : "text-red-700"}`}>
                           {billView === "payments" ? `₹${paymentsTotal.toFixed(2)} Received` : `₹${totalDue.toFixed(2)}`}
                         </td>
                       </tr>
                     </tfoot>
                   )}
                 </table>
+                </div>
                 )}
               </div>
 

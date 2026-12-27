@@ -4,6 +4,7 @@ export const Endpoints = {
   customerById: (id: number) => `/customers/${id}`,
   checkCustomerName: "/customers/check-name",
   convertWalkin: "/customers/convert-walkin",
+  deleteWalkin: (name: string) => `/customers/walkin?name=${encodeURIComponent(name)}`,
   linkCustomer: (customerId: number, parentId: number) => `/customers/${customerId}/link?parent_id=${parentId}`,
   unlinkCustomer: (customerId: number) => `/customers/${customerId}/unlink`,
   linkedAccounts: (customerId: number) => `/customers/${customerId}/linked-accounts`,

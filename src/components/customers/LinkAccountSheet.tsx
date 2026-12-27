@@ -29,9 +29,12 @@ export default function LinkAccountSheet({
 
     if (!customer) return null;
 
-    // Filter out current customer and show only potential children (accounts without parent)
+    // Groups are one level deep: leave out accounts that have a parent or children
     const availableChildren = allCustomers.filter(
-        (c) => c.id !== customer.id && c.parent_customer_id === null
+        (c) =>
+            c.id !== customer.id &&
+            c.parent_customer_id === null &&
+            !allCustomers.some((other) => other.parent_customer_id === c.id)
     );
 
     const handleLink = async () => {
@@ -98,7 +101,7 @@ export default function LinkAccountSheet({
                                 ))}
                             </select>
                             <p className="text-xs text-gray-500 mt-1">
-                                Only accounts without a parent are shown
+                                Only accounts that aren&apos;t linked yet are shown
                             </p>
                         </div>
 

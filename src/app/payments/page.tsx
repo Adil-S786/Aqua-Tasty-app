@@ -200,8 +200,8 @@ export default function PaymentHistoryPage() {
       
       if (action === "delete_sale_also" && deletePaymentData?.linkedSaleId) {
         // Call the sale delete endpoint which handles all rules (advance, settle dues, etc.)
-        await api.delete(`${Endpoints.saleById(deletePaymentData.linkedSaleId)}?action=delete_payment`);
-        toast.success("Sale and payment deleted!");
+        const { data } = await api.delete(`${Endpoints.saleById(deletePaymentData.linkedSaleId)}?action=delete_payment`);
+        toast.success(data.message);
       } else {
         // Delete payment only with LIFO
         await api.delete(`${Endpoints.paymentById(paymentId)}?action=${action}`);

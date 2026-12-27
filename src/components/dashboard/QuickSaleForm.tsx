@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo } from "react";
 import toast from "react-hot-toast";
 import api from "@/lib/api";
 import { Endpoints } from "@/config/endpoints";
+import { advanceHolderId } from "@/lib/linkedAccounts";
 
 export default function QuickSaleForm({
   customers = [],
@@ -62,7 +63,15 @@ export default function QuickSaleForm({
 
   useEffect(() => {
     if (!initialData) {
-      setForm((f) => ({ ...f, customer_name: prefillName }));
+      // Sell Again passes only a name: pick the profile too, so dues, jars and advance show
+      const name = prefillName.trim().toLowerCase();
+      const match = name && customers.find((c) => c.name.trim().toLowerCase() === name);
+      setForm((f) => ({
+        ...f,
+        customer_name: prefillName,
+        customer_id: match ? match.id : null,
+        ...(match && { price_per_jar: match.fixed_price_per_jar?.toString() || "" }),
+      }));
     }
   }, [prefillName]);
 
@@ -130,11 +139,11 @@ export default function QuickSaleForm({
     fetchPreviousDue();
   }, [isProfiled, form.customer_id, form.customer_name]);
 
-  // Get customer's advance payment
+  // Get customer's advance payment (linked accounts: the parent holds it)
   const advancePayment = useMemo(() => {
     if (!isProfiled || !form.customer_id) return 0;
-    const customer = customers.find((c) => c.id === form.customer_id);
-    return customer?.advance_payment || 0;
+    const holderId = advanceHolderId(form.customer_id, customers);
+    return customers.find((c) => c.id === holderId)?.advance_payment || 0;
   }, [customers, isProfiled, form.customer_id]);
 
   // ⭐ ENHANCED FIFO CALCULATION: Use advance payment + actual payment

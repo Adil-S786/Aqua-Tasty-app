@@ -91,8 +91,11 @@ export default function ReturnJarSheet({
         }
       }
 
+      const asked = Number(returnCount);
+      const returned = res.data?.total_returned_now ?? asked;
       toast.success(
-        `✅ Jars returned: ${Number(returnCount)}. Remaining due: ₹${remaining_due ?? "updated"}`
+        `Jars returned: ${returned}. Still due: ${remaining_due ?? "updated"}` +
+          (returned < asked ? `\nYou entered ${asked}, but only ${returned} were due.` : "")
       );
 
       setReturnCount("");
