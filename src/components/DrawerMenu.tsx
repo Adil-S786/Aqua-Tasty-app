@@ -74,6 +74,9 @@ export default function DrawerMenu({
                 <a href="/sales" className="block px-3 py-2 rounded-lg hover:bg-[#B4F2EE]/40 dark:hover:bg-[#0C3C40]">
                   💼 {t("Sales", "बिक्री")}
                 </a>
+                <a href="/scan" className="block px-3 py-2 rounded-lg hover:bg-[#B4F2EE]/40 dark:hover:bg-[#0C3C40]">
+                  📷 {t("Scan Page", "पेज स्कैन करें")}
+                </a>
                 <a href="/customers" className="block px-3 py-2 rounded-lg hover:bg-[#B4F2EE]/40 dark:hover:bg-[#0C3C40]">
                   👥 {t("Customers", "ग्राहक")}
                 </a>

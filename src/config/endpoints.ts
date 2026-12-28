@@ -38,6 +38,12 @@ export const Endpoints = {
   paymentById: (id: number) => `/payments/${id}`,
   createBackdatedPayment: "/payments/create",
 
+  // Notebook pages
+  scanRead: "/scan/read",
+  scanPeople: "/scan/people",
+  scanPages: "/scan/pages",
+  undoScanPage: (id: number) => `/scan/pages/${id}/undo`,
+
   // Walk-in Bills
   walkinBill: "/walkin/bill",
 

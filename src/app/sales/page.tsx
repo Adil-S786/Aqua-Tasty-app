@@ -435,6 +435,13 @@ export default function SalesPage() {
           )}
         </div>
 
+        <a
+          href="/scan"
+          className="block rounded-xl border border-[#0a7b86] bg-white/70 py-2 text-center font-medium text-[#045b68]"
+        >
+          📷 Scan notebook page
+        </a>
+
         {/* Summary */}
         <div className="bg-white/60 backdrop-blur-xl p-3 rounded-xl shadow-md">
           {/* Phones: money on its own row, so long amounts have room */}
