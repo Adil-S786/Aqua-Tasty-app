@@ -53,12 +53,12 @@ export default function ProfilePopup({
   const allEntriesRef = useRef<HTMLDivElement>(null);
   const [localCustomer, setLocalCustomer] = useState(customer);
   const [billView, setBillView] = useState<BillView>("bill");
-  const [sinceCleared, setSinceCleared] = useState(false); // Remembered on this phone
+  const [sinceCleared, setSinceCleared] = useState(true); // On unless turned off on this phone
 
   useEffect(() => {
     try {
-      setSinceCleared(localStorage.getItem(SINCE_CLEARED) === "1");
-    } catch {} // Storage can be blocked: the full bill is shown
+      setSinceCleared(localStorage.getItem(SINCE_CLEARED) !== "0");
+    } catch {} // Storage can be blocked: it stays on
   }, []);
 
   const changeSinceCleared = (on: boolean) => {
