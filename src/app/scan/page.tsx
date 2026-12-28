@@ -141,6 +141,10 @@ export default function ScanPage() {
     const days = daysOf(draft.date, draft.rows);
     if (days.some((d) => !d.date)) return toast.error("Choose every date marked in yellow.");
     if (days.some((d) => d.date > today())) return toast.error("A date is in the future.");
+    const monthsBack = new Date();
+    monthsBack.setDate(monthsBack.getDate() - 60);
+    const old = days.filter((d) => new Date(`${d.date}T00:00:00`) < monthsBack).map((d) => longDate(d.date));
+    if (old.length && !confirm(`${old.join(" and ")} is more than 2 months ago. Is the date right, with the right year?`)) return;
     const dateOf = new Map(days.flatMap((d) => d.rows.map((r) => [r.id, d.date] as const)));
 
     const checkedRows = draft.rows.map((r) => ({ ...r, error: rowProblem(r) ?? undefined, duplicate: false }));
