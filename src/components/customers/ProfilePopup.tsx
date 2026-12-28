@@ -9,7 +9,8 @@ import EditProfilePopup from "./EditProfilePopup";
 import LinkAccountSheet from "./LinkAccountSheet";
 import CombinedBillPopup from "./CombinedBillPopup";
 import MonthlyBill from "./MonthlyBill";
-import { balanceText, billMessage, buildDailyEntries, buildMonthlyBill, formatRupees } from "@/lib/monthlyBill";
+import AllEntriesBill from "./AllEntriesBill";
+import { allEntriesMessage, balanceText, billMessage, buildDailyEntries, buildMonthlyBill, formatRupees } from "@/lib/monthlyBill";
 
 type BillView = "bill" | "dues" | "payments" | "all";
 
@@ -47,6 +48,7 @@ export default function ProfilePopup({
   const [jarDue, setJarDue] = useState<number>(0);
   const [editOpen, setEditOpen] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
+  const allEntriesRef = useRef<HTMLDivElement>(null);
   const [localCustomer, setLocalCustomer] = useState(customer);
   const [billView, setBillView] = useState<BillView>("bill");
   
@@ -120,7 +122,7 @@ export default function ProfilePopup({
     [saleRecords, payments, advance]
   );
 
-  // Lists for checking on screen. Only the monthly bill is printed or shared.
+  // Lists for checking on screen. These two are never printed or shared.
   const listRows = (
     billView === "payments"
       ? payments.map((p) => ({ ...p, id: `payment-${p.id}`, isPaymentOnly: true }))
@@ -156,8 +158,11 @@ export default function ProfilePopup({
   };
 
   // -------------------------------------------------------------
-  // Print and WhatsApp: always the monthly bill, whichever list is on screen
+  // Print and WhatsApp: the full history when "All Entries" is selected, else the monthly bill
   // -------------------------------------------------------------
+  const sharingAll = billView === "all";
+  const pdfName = `${localCustomer?.name}_${sharingAll ? "all_entries" : "bill"}.pdf`;
+
   const canShareBill = () => {
     if (loadState !== "ready") {
       toast.error(loadState === "loading" ? "Bill is still loading" : "Bill could not be loaded");
@@ -166,7 +171,7 @@ export default function ProfilePopup({
     if (bill.reconciled) return true;
     return confirm(
       `Sales and payments don't match the due by ${formatRupees(Math.abs(bill.difference))}. ` +
-        "This bill lists unpaid sales only. Share it anyway?"
+        (sharingAll ? "The list has no balance column. Share it anyway?" : "This bill lists unpaid sales only. Share it anyway?")
     );
   };
 
@@ -174,24 +179,38 @@ export default function ProfilePopup({
   // from an async function would resolve it to undefined.
   const createPDF = async (output: "save" | "blob") => {
     const html2pdf = (await import("html2pdf.js")).default;
-    if (!printRef.current) throw new Error("Bill is not on the page");
+    // The full history is split into pages; the monthly bill is one element that html2pdf splits
+    const source = sharingAll ? [...(allEntriesRef.current?.children ?? [])] : [printRef.current];
+    const pages = source.filter(Boolean).map((el) => el!.cloneNode(true) as HTMLElement);
+    if (!pages.length) throw new Error("Bill is not on the page");
 
-    const el = printRef.current.cloneNode(true) as HTMLElement;
     const footer = document.createElement("p");
     footer.style.cssText = "text-align:center;margin-top:20px;font-size:10px;color:#666";
     footer.innerText = `Generated • ${new Date().toLocaleString("en-IN")}`;
-    el.appendChild(footer);
+    pages[pages.length - 1].appendChild(footer);
 
-    const worker = (html2pdf() as any)
-      .from(el)
+    let worker = (html2pdf() as any)
       .set({
         margin: 24,
-        filename: `${localCustomer.name}_bill.pdf`,
+        filename: pdfName,
         image: { type: "jpeg", quality: 0.98 },
         html2canvas: { scale: 2, useCORS: true },
         jsPDF: { unit: "pt", format: "a4", orientation: "portrait" },
         pagebreak: { mode: ["css", "legacy"], avoid: ["tr", "h4"] },
-      });
+      })
+      .from(pages[0])
+      .toPdf();
+    for (const page of pages.slice(1)) {
+      worker = worker
+        .get("pdf")
+        .then((pdf: any) => {
+          pdf.addPage();
+        })
+        .from(page)
+        .toContainer()
+        .toCanvas()
+        .toPdf();
+    }
 
     // html2canvas measures text with an image it adds to the page. Tailwind makes
     // images block-level, which throws that off and prints text too low.
@@ -224,8 +243,10 @@ export default function ProfilePopup({
 
     try {
       const pdf = await createPDF("blob");
-      const file = new File([pdf], `${localCustomer.name}_bill.pdf`, { type: "application/pdf" });
-      const message = billMessage(localCustomer.name, bill, jarDue);
+      const file = new File([pdf], pdfName, { type: "application/pdf" });
+      const message = sharingAll
+        ? allEntriesMessage(localCustomer.name, bill, dailyEntries, jarDue)
+        : billMessage(localCustomer.name, bill, jarDue);
 
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file], title: `Bill - ${localCustomer.name}`, text: message });
@@ -234,7 +255,7 @@ export default function ProfilePopup({
         // Fallback: Download PDF and open WhatsApp with text
         const link = document.createElement("a");
         link.href = URL.createObjectURL(pdf);
-        link.download = `${localCustomer.name}_bill.pdf`;
+        link.download = pdfName;
         link.click();
         URL.revokeObjectURL(link.href);
 
@@ -510,6 +531,19 @@ export default function ProfilePopup({
                 <div className={loadState === "ready" && billView === "bill" ? "" : "hidden"}>
                   <MonthlyBill ref={printRef} bill={bill} customer={localCustomer} jarsDue={jarDue} />
                 </div>
+
+                {loadState === "ready" && billView === "all" && (
+                  <div className="hidden">
+                    <AllEntriesBill
+                      ref={allEntriesRef}
+                      bill={bill}
+                      entries={dailyEntries}
+                      customer={localCustomer}
+                      jarsDue={jarDue}
+                      showAccounts={showAccounts}
+                    />
+                  </div>
+                )}
 
                 {loadState === "ready" && billView === "all" && (
                   <div className="overflow-x-auto">

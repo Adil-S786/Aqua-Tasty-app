@@ -264,6 +264,13 @@ export function buildDailyEntries(
     .reverse();
 }
 
+function closingLines(bill: MonthlyBill, jarsDue: number): string[] {
+  const lines = [bill.amount > 0 ? `*Amount to pay: ${formatRupees(bill.amount)}*` : "*Nothing to pay*"];
+  if (bill.amount < 0) lines.push(`Your advance: ${formatRupees(-bill.amount)}`);
+  if (jarsDue > 0) lines.push(`Jars to return: ${jarsDue}`);
+  return [...lines, "", "Thank you!"];
+}
+
 /** Text sent with the PDF on WhatsApp, with the same figures as the bill. */
 export function billMessage(name: string, bill: MonthlyBill, jarsDue: number): string {
   const lines = [`Hi ${name},`, "", `Your Aqua Tasty bill, ${bill.billDate}:`];
@@ -272,11 +279,18 @@ export function billMessage(name: string, bill: MonthlyBill, jarsDue: number): s
     lines.push(`${bill.monthLabel} sales: ${formatRupees(bill.total.sales)}`);
     lines.push(`You paid in ${bill.monthLabel}: ${formatRupees(bill.total.paid)}`);
   }
-  lines.push(bill.amount > 0 ? `*Amount to pay: ${formatRupees(bill.amount)}*` : "*Nothing to pay*");
-  if (bill.amount < 0) lines.push(`Your advance: ${formatRupees(-bill.amount)}`);
-  if (jarsDue > 0) lines.push(`Jars to return: ${jarsDue}`);
-  lines.push("", "Thank you!");
-  return lines.join("\n");
+  return [...lines, ...closingLines(bill, jarsDue)].join("\n");
+}
+
+/** Text sent with the "All Entries" PDF. entries are newest first. */
+export function allEntriesMessage(name: string, bill: MonthlyBill, entries: DailyEntry[], jarsDue: number): string {
+  const lines = [`Hi ${name},`, "", `All your Aqua Tasty entries, up to ${bill.billDate}:`];
+  if (entries.length) {
+    lines.push(`From: ${entries[entries.length - 1].label}`);
+    lines.push(`Total sales: ${formatRupees(entries.reduce((t, e) => t + e.sales, 0))}`);
+    lines.push(`You paid: ${formatRupees(entries.reduce((t, e) => t + e.paid, 0))}`);
+  }
+  return [...lines, ...closingLines(bill, jarsDue)].join("\n");
 }
 
 /** Balances below zero are money the customer has paid ahead. */

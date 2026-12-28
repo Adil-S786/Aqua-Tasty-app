@@ -6,6 +6,7 @@ export type Field = "name" | "jars" | "paid";
 /** One line of the page. Numbers stay as typed text until the page is saved. */
 export type ScanRow = {
   id: string;
+  newDate: string | null; // Set when another day starts at this row; "" until a date is chosen
   written: string;
   customer_id: number | null;
   name: string;
@@ -21,7 +22,7 @@ export type ScanRow = {
 
 export type SavedPage = {
   id: number;
-  page_date: string;
+  page_date: string; // Several dates are separated by commas
   sales: number;
   jars: number;
   paid: number;
@@ -36,6 +37,7 @@ const text = (n: number | null | undefined) => (n === null || n === undefined ? 
 
 export const emptyRow = (): ScanRow => ({
   id: newId(),
+  newDate: null,
   written: "",
   customer_id: null,
   name: "",
@@ -49,6 +51,7 @@ export const emptyRow = (): ScanRow => ({
 /** A row from the server's reading of the photo. */
 export const rowFromScan = (r: any): ScanRow => ({
   ...emptyRow(),
+  newDate: r.new_date ?? null,
   written: r.written,
   customer_id: r.customer_id,
   name: r.customer_name,
@@ -57,6 +60,18 @@ export const rowFromScan = (r: any): ScanRow => ({
   paid: text(r.paid),
   check: (["name", "jars", "paid"] as Field[]).filter((f) => r[`check_${f}`]),
 });
+
+/** The rows of each day on the page, in order. The first day uses the page date. */
+export function daysOf(pageDate: string, rows: ScanRow[]) {
+  const days: { date: string; starter: ScanRow | null; rows: ScanRow[] }[] = [
+    { date: pageDate, starter: null, rows: [] },
+  ];
+  rows.forEach((row, i) => {
+    if (i > 0 && typeof row.newDate === "string") days.push({ date: row.newDate, starter: row, rows: [] });
+    days[days.length - 1].rows.push(row);
+  });
+  return days;
+}
 
 /** What is wrong with a row, or null when it can be saved. */
 export function rowProblem(row: ScanRow): string | null {

@@ -10,12 +10,14 @@ export default function ScanRowCard({
   people,
   onChange,
   onRemove,
+  onNewDate,
 }: {
   row: ScanRow;
   number: number;
   people: Person[];
   onChange: (changes: Partial<ScanRow>) => void;
   onRemove: () => void;
+  onNewDate?: () => void; // Missing on a row that already starts a day
 }) {
   const [searching, setSearching] = useState(false);
 
@@ -141,6 +143,12 @@ export default function ScanRowCard({
           />
         </label>
       </div>
+
+      {onNewDate && (
+        <button onClick={onNewDate} className="mt-2 text-xs text-[#045b68] underline">
+          New date starts here
+        </button>
+      )}
 
       {!jars && Number(row.paid) > 0 && <p className="mt-1 text-xs text-gray-600">No jars: saved as a payment only.</p>}
 

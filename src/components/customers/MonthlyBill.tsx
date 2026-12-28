@@ -42,15 +42,10 @@ function BalanceLine({ label, balance }: { label: string; balance: number }) {
   );
 }
 
-/** The bill customers receive. Always light: the same markup becomes the PDF. */
-const MonthlyBill = forwardRef<HTMLDivElement, Props>(function MonthlyBill(
-  { bill, customer, jarsDue },
-  ref
-) {
-  const lastColumn = bill.reconciled ? "Balance" : "Due";
-
+/** Shop name, customer and the amount to pay: the top of every bill. */
+export function BillHeader({ bill, customer }: Omit<Props, "jarsDue">) {
   return (
-    <div ref={ref} className="bg-white text-gray-900 text-[13px] p-1">
+    <>
       <div className="text-center pb-3 border-b border-gray-300">
         <p className="text-xl font-bold text-[#045b68]">Aqua Tasty</p>
         <p className="text-gray-500">Water plant and jar sales</p>
@@ -79,6 +74,20 @@ const MonthlyBill = forwardRef<HTMLDivElement, Props>(function MonthlyBill(
           {bill.amount < 0 ? `${formatRupees(-bill.amount)} advance` : formatRupees(bill.amount)}
         </span>
       </div>
+    </>
+  );
+}
+
+/** The bill customers receive. Always light: the same markup becomes the PDF. */
+const MonthlyBill = forwardRef<HTMLDivElement, Props>(function MonthlyBill(
+  { bill, customer, jarsDue },
+  ref
+) {
+  const lastColumn = bill.reconciled ? "Balance" : "Due";
+
+  return (
+    <div ref={ref} className="bg-white text-gray-900 text-[13px] p-1">
+      <BillHeader bill={bill} customer={customer} />
 
       {(bill.months.length > 0 || bill.older) && (
         <>

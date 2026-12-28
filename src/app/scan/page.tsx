@@ -9,6 +9,7 @@ import TopNav from "@/components/TopNav";
 import DrawerMenu from "@/components/DrawerMenu";
 import ScanRowCard from "@/components/scan/ScanRowCard";
 import {
+  daysOf,
   emptyRow,
   newId,
   rowFromScan,
@@ -28,10 +29,18 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+/** "2 Sept 2026", or "2 Sept 2026 + 3 Sept 2026" for a page with several days. */
 const longDate = (value: string) =>
-  new Date(`${value}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  value
+    .split(",")
+    .map((day) =>
+      new Date(`${day}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+    )
+    .join(" + ");
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const sumOf = (rows: ScanRow[], field: "jars" | "paid") => rows.reduce((sum, r) => sum + (Number(r[field]) || 0), 0);
 
 const errorText = (error: any, fallback: string) =>
   typeof error?.response?.data?.detail === "string" ? error.response.data.detail : fallback;
@@ -41,6 +50,7 @@ export default function ScanPage() {
   const [photo, setPhoto] = useState<string | null>(null);
   const [zoomed, setZoomed] = useState(false);
   const [reading, setReading] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [undoing, setUndoing] = useState<number | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -77,17 +87,14 @@ export default function ScanPage() {
     }
   };
 
-  const readPhoto = async (file?: File) => {
-    if (!file) return;
-    if (draft && !confirm("Leave the page you are checking? Its rows are not saved.")) return;
+  const sendPhoto = async (dataUrl: string) => {
     setReading(true);
+    setReadError(null);
     try {
-      const small = await shrinkPhoto(file);
-      setPhoto(small);
-      const res = await api.post(Endpoints.scanRead, { image: small.split(",")[1], mime_type: "image/jpeg" });
+      const res = await api.post(Endpoints.scanRead, { image: dataUrl.split(",")[1], mime_type: "image/jpeg" });
       setPeople(res.data.people);
       if (!res.data.rows.length) {
-        toast.error("No sales found on this photo. Try again, closer and in better light.");
+        setReadError("No sales found on this photo. Take it again, closer and in better light.");
         return;
       }
       keep({
@@ -97,15 +104,28 @@ export default function ScanPage() {
         rows: res.data.rows.map(rowFromScan),
       });
     } catch (error) {
-      toast.error(errorText(error, "Could not read the photo. Try again."), { duration: 6000 });
+      setReadError(errorText(error, "Could not read the photo. Check the internet and try again."));
     } finally {
       setReading(false);
     }
   };
 
+  const readPhoto = async (file?: File) => {
+    if (!file) return;
+    if (draft && !confirm("Leave the page you are checking? Its rows are not saved.")) return;
+    try {
+      const small = await shrinkPhoto(file);
+      keep(null); // Its photo is about to be replaced
+      setPhoto(small);
+      await sendPhoto(small);
+    } catch {
+      toast.error("Could not open this photo. Choose another one.");
+    }
+  };
+
   const changeRow = (id: string, changes: Partial<ScanRow>) => {
     if (!draft) return;
-    const edited = ["name", "jars", "price", "paid", "ownJars"].some((k) => k in changes);
+    const edited = ["name", "jars", "price", "paid", "ownJars", "newDate"].some((k) => k in changes);
     keep({
       ...draft,
       rows: draft.rows.map((r) =>
@@ -118,8 +138,10 @@ export default function ScanPage() {
 
   const save = async () => {
     if (!draft || saving) return;
-    if (!draft.date) return toast.error("Choose the page date.");
-    if (draft.date > today()) return toast.error("The page date is in the future.");
+    const days = daysOf(draft.date, draft.rows);
+    if (days.some((d) => !d.date)) return toast.error("Choose every date marked in yellow.");
+    if (days.some((d) => d.date > today())) return toast.error("A date is in the future.");
+    const dateOf = new Map(days.flatMap((d) => d.rows.map((r) => [r.id, d.date] as const)));
 
     const checkedRows = draft.rows.map((r) => ({ ...r, error: rowProblem(r) ?? undefined, duplicate: false }));
     if (checkedRows.some((r) => r.error)) {
@@ -137,6 +159,7 @@ export default function ScanPage() {
         rows: draft.rows.map((r) => {
           const jars = Number(r.jars || 0);
           return {
+            sale_date: dateOf.get(r.id),
             written: r.check.includes("name") ? null : r.written || null, // Learn only from checked names
             customer_id: r.customer_id,
             customer_name: r.name.trim(),
@@ -202,9 +225,23 @@ export default function ScanPage() {
     }
   };
 
+  // A removed row that started a day hands its date to the next row of that day
+  const removeRow = (row: ScanRow) => {
+    if (!draft) return;
+    const i = draft.rows.findIndex((r) => r.id === row.id);
+    const next = draft.rows[i + 1];
+    keep({
+      ...draft,
+      rows: draft.rows
+        .map((r) => (r === next && i > 0 && row.newDate != null && r.newDate == null ? { ...r, newDate: row.newDate } : r))
+        .filter((r) => r.id !== row.id),
+    });
+  };
+
   const rows = draft?.rows ?? [];
-  const totalJars = rows.reduce((sum, r) => sum + (Number(r.jars) || 0), 0);
-  const totalPaid = rows.reduce((sum, r) => sum + (Number(r.paid) || 0), 0);
+  const days = draft ? daysOf(draft.date, rows) : [];
+  const totalJars = sumOf(rows, "jars");
+  const totalPaid = sumOf(rows, "paid");
 
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -249,13 +286,22 @@ export default function ScanPage() {
           </div>
         )}
 
-        {reading && <div className="card text-center text-[#045b68]">Reading the page… this can take up to a minute.</div>}
+        {reading && <div className="card text-center text-[#045b68]">Reading the page… this can take up to 2 minutes.</div>}
+
+        {photo && readError && !reading && (
+          <div className="card space-y-3 text-center">
+            <p className="text-red-700">{readError}</p>
+            <button className="btn w-full" onClick={() => sendPhoto(photo)}>
+              Try again with this photo
+            </button>
+          </div>
+        )}
 
         {draft && !reading && (
           <>
             <div className="card space-y-2">
               <label className="block text-sm text-gray-600">
-                Page date
+                {days.length > 1 ? "First date" : "Page date"}
                 <input
                   type="date"
                   className={`input ${draft.date ? "" : "!border-yellow-500 !bg-yellow-100"}`}
@@ -271,19 +317,51 @@ export default function ScanPage() {
                 {draft.total !== null && <span className="text-gray-600">Total in book: <b>{shortRupees(draft.total)}</b></span>}
               </div>
               <p className="text-xs text-gray-600">
+                {days.length > 1 && `This page has ${days.length} dates: check each one. `}
                 Yellow boxes need checking. Tap one to mark it checked, or change it. Nothing is saved until you tap Save all.
               </p>
             </div>
 
-            {rows.map((row, i) => (
-              <ScanRowCard
-                key={row.id}
-                row={row}
-                number={i + 1}
-                people={people}
-                onChange={(changes) => changeRow(row.id, changes)}
-                onRemove={() => keep({ ...draft, rows: rows.filter((r) => r.id !== row.id) })}
-              />
+            {days.map((day) => (
+              <div key={day.starter?.id ?? "first"} className="space-y-4">
+                {day.starter && (
+                  <div className="rounded-2xl border-2 border-[#0a7b86] bg-[#dffbf7] p-3">
+                    <label className="block text-sm font-medium text-[#045b68]">
+                      New date from here
+                      <input
+                        type="date"
+                        className={`input ${day.date ? "" : "!border-yellow-500 !bg-yellow-100"}`}
+                        max={today()}
+                        value={day.date}
+                        onChange={(e) => changeRow(day.starter!.id, { newDate: e.target.value })}
+                      />
+                    </label>
+                    <div className="mt-2 flex items-center justify-between gap-3 text-sm">
+                      <span>
+                        {plural(day.rows.length, "row")} · {plural(sumOf(day.rows, "jars"), "jar")} ·{" "}
+                        {shortRupees(sumOf(day.rows, "paid"))} paid
+                      </span>
+                      <button
+                        className="shrink-0 text-red-600 underline"
+                        onClick={() => changeRow(day.starter!.id, { newDate: null })}
+                      >
+                        Remove date
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {day.rows.map((row, i) => (
+                  <ScanRowCard
+                    key={row.id}
+                    row={row}
+                    number={rows.indexOf(row) + 1}
+                    people={people}
+                    onChange={(changes) => changeRow(row.id, changes)}
+                    onRemove={() => removeRow(row)}
+                    onNewDate={i === 0 ? undefined : () => changeRow(row.id, { newDate: "" })}
+                  />
+                ))}
+              </div>
             ))}
 
             <button
