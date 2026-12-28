@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import api from "@/lib/api";
 import { Endpoints } from "@/config/endpoints";
+import { dateRangeParams } from "@/lib/dateRange";
 import TopNav from "@/components/TopNav";
 import DrawerMenu from "@/components/DrawerMenu";
 import toast from "react-hot-toast";
@@ -47,10 +48,23 @@ export default function PaymentHistoryPage() {
   // ⭐ NEW: Old Pay Due sheet
   const [oldPayDueOpen, setOldPayDueOpen] = useState(false);
   const [customers, setCustomers] = useState<any[]>([]);
+  const [walkinNames, setWalkinNames] = useState<string[]>([]);
+
+  // Only the chosen dates are loaded, so a slower answer for earlier dates must not replace a newer one
+  const latestLoad = useRef(0);
+  const [loading, setLoading] = useState(true);
 
   const fetchPayments = async () => {
-    const res = await api.get(Endpoints.payments);
-    setPayments(res.data || []);
+    const load = ++latestLoad.current;
+    try {
+      const res = await api.get(Endpoints.payments, { params: dateRangeParams(filter, dateRange) });
+      if (load === latestLoad.current) setPayments(res.data || []);
+    } catch (err) {
+      console.error("Error loading payments:", err);
+      if (load === latestLoad.current) toast.error("Failed to load payments");
+    } finally {
+      if (load === latestLoad.current) setLoading(false);
+    }
   };
 
   const fetchCustomers = async () => {
@@ -58,9 +72,22 @@ export default function PaymentHistoryPage() {
     setCustomers(res.data || []);
   };
 
+  const fetchWalkinNames = async () => {
+    const res = await api.get(Endpoints.salesByCustomer);
+    setWalkinNames(
+      (res.data || []).filter((s: any) => !s.customer_id && s.customer_name).map((s: any) => s.customer_name)
+    );
+  };
+
   useEffect(() => {
+    setLoading(true);
+    setPayments([]);
     fetchPayments();
+  }, [filter, dateRange]);
+
+  useEffect(() => {
     fetchCustomers();
+    fetchWalkinNames();
     
     // ⭐ NEW: Close calendar on outside click
     const onDocClick = (e: MouseEvent) => {
@@ -151,6 +178,11 @@ export default function PaymentHistoryPage() {
       uniqueCustomers,
     };
   }, [filteredPayments]);
+
+  // Search suggestions cover everyone, not only the loaded dates
+  const matchingNames = Array.from(
+    new Set<string>([...customers.map((c) => c.name), ...walkinNames, ...payments.map((p) => p.customer_name)])
+  ).filter((name) => name?.toLowerCase().includes(search.toLowerCase()));
 
   const filterLabel = {
     today: "Today",
@@ -244,8 +276,7 @@ export default function PaymentHistoryPage() {
             {/* Suggestions Dropdown */}
             {showSuggestions && search && (
               <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg max-h-60 overflow-auto">
-                {Array.from(new Set(payments.map(p => p.customer_name)))
-                  .filter((name) => name?.toLowerCase().includes(search.toLowerCase()))
+                {matchingNames
                   .slice(0, 10)
                   .map((name) => (
                     <button
@@ -259,9 +290,7 @@ export default function PaymentHistoryPage() {
                       <span className="font-medium">{name}</span>
                     </button>
                   ))}
-                {Array.from(new Set(payments.map(p => p.customer_name)))
-                  .filter((name) => name?.toLowerCase().includes(search.toLowerCase()))
-                  .length === 0 && (
+                {matchingNames.length === 0 && (
                   <div className="px-4 py-2 text-gray-500 text-sm">No matches found</div>
                 )}
               </div>
@@ -432,7 +461,7 @@ export default function PaymentHistoryPage() {
               {filteredPayments.length === 0 && (
                 <tr>
                   <td colSpan={4} className="text-center p-4 text-gray-500">
-                    No payments found.
+                    {loading ? "Loading..." : "No payments found."}
                   </td>
                 </tr>
               )}

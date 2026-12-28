@@ -157,7 +157,8 @@ export default function Home() {
   };
 
   const fetchSales = async () => {
-    const res = await api.get(Endpoints.sales);
+    // Quick Sell only needs the walk-in names
+    const res = await api.get(Endpoints.salesByCustomer);
     setSales(res.data || []);
   };
 

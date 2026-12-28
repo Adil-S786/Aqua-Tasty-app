@@ -9,6 +9,7 @@ import PayDueSheet from "@/components/sales/PayDueSheet";
 import ReturnJarSheet from "@/components/sales/ReturnJarSheet";
 import api from "@/lib/api";
 import { Endpoints } from "@/config/endpoints";
+import { dateRangeParams } from "@/lib/dateRange";
 
 import { Calendar } from "lucide-react";
 import DatePicker from "react-datepicker";
@@ -38,7 +39,7 @@ export default function SalesPage() {
 
   const [sales, setSales] = useState<Sale[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
-  const [jarTrack, setJarTrack] = useState<any[]>([]);
+  const [salesByCustomer, setSalesByCustomer] = useState<any[]>([]);
 
   const [filter, setFilter] = useState("today");
   const [search, setSearch] = useState("");
@@ -72,23 +73,48 @@ export default function SalesPage() {
 
 
   // ------------ Fetch ------------
-  const refreshAll = async () => {
+  // Only the chosen dates are loaded, so a slower answer for earlier dates must not replace a newer one
+  const latestLoad = useRef(0);
+  const [loading, setLoading] = useState(true);
+
+  const fetchSales = async () => {
+    const load = ++latestLoad.current;
     try {
-      const [sRes, cRes, jRes] = await Promise.all([
-        api.get(Endpoints.sales),
-        api.get(Endpoints.customers),
-        api.get(Endpoints.jarTracking),
-      ]);
-      setSales(sRes.data || []);
-      setCustomers(cRes.data || []);
-      setJarTrack(jRes.data || []);
+      const res = await api.get(Endpoints.sales, { params: dateRangeParams(filter, dateRange) });
+      if (load === latestLoad.current) setSales(res.data || []);
     } catch (err) {
-      console.error("Error loading data:", err);
+      console.error("Error loading sales:", err);
+      if (load === latestLoad.current) toast.error("Failed to load sales");
+    } finally {
+      if (load === latestLoad.current) setLoading(false);
     }
   };
 
+  const fetchCustomers = async () => {
+    try {
+      const [cRes, bRes] = await Promise.all([
+        api.get(Endpoints.customers),
+        api.get(Endpoints.salesByCustomer),
+      ]);
+      setCustomers(cRes.data || []);
+      setSalesByCustomer(bRes.data || []);
+    } catch (err) {
+      console.error("Error loading customers:", err);
+    }
+  };
+
+  const refreshAll = async () => {
+    await Promise.all([fetchSales(), fetchCustomers()]);
+  };
+
   useEffect(() => {
-    refreshAll();
+    setLoading(true);
+    setSales([]);
+    fetchSales();
+  }, [filter, dateRange]);
+
+  useEffect(() => {
+    fetchCustomers();
 
     const onDocClick = (e: MouseEvent) => {
       if (!calendarRef.current) return;
@@ -240,7 +266,7 @@ export default function SalesPage() {
 
     // Get walk-in customers from sales
     const walkins = Array.from(
-      new Set(sales.filter((s) => !s.customer_id).map((s) => s.customer_name))
+      new Set(salesByCustomer.filter((s) => !s.customer_id).map((s) => s.customer_name))
     )
       .filter(Boolean)
       .map((name) => ({
@@ -496,7 +522,7 @@ export default function SalesPage() {
               {filteredSales.length === 0 && (
                 <tr>
                   <td colSpan={6} className="p-4 text-center text-gray-500">
-                    No sales found
+                    {loading ? "Loading..." : "No sales found"}
                   </td>
                 </tr>
               )}
@@ -547,9 +573,9 @@ export default function SalesPage() {
         totalCustomerDue={(() => {
           if (!selectedSale?.customer_id) {
             // Walk-in customer - just sum their sales
-            return sales
+            return salesByCustomer
               .filter((s) => s.customer_name === selectedSale?.customer_name && !s.customer_id)
-              .reduce((sum, s) => sum + s.due_amount, 0);
+              .reduce((sum, s) => sum + s.total_due, 0);
           }
           
           // Profiled customer - check for linked accounts
@@ -572,9 +598,9 @@ export default function SalesPage() {
           }
           
           // Sum dues across all linked accounts
-          return sales
+          return salesByCustomer
             .filter((s) => s.customer_id && accountIds.includes(s.customer_id))
-            .reduce((sum, s) => sum + s.due_amount, 0);
+            .reduce((sum, s) => sum + s.total_due, 0);
         })()}
 
         onSellAgain={() => {
@@ -641,7 +667,7 @@ export default function SalesPage() {
         }}
         customerName={saleCustomerName}
         customers={customers}
-        sales={sales}
+        sales={salesByCustomer}
         editingSale={editingSale}
         incomingSaleDate={oldSaleDate ?? null}
         forceOldSaleMode={forceOldSaleMode}

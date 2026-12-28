@@ -29,6 +29,7 @@ interface Props {
     reminders: Reminder[];
     type?: "profiled" | "custom";
     loading?: boolean;
+    onDateFilterChange?: (value: string) => void;
 
     onEdit: (r: Reminder) => void;
     onReschedule: (id: number, nextIso: string) => void;
@@ -44,6 +45,7 @@ export default function ReminderTable({
     reminders = [],
     type = "profiled",
     loading = false,
+    onDateFilterChange,
     onEdit,
     onReschedule,
     onSkip,
@@ -172,7 +174,10 @@ export default function ReminderTable({
                 <div className="grid grid-cols-2 gap-2">
                     <select
                         value={dateFilter}
-                        onChange={(e) => setDateFilter(e.target.value)}
+                        onChange={(e) => {
+                            setDateFilter(e.target.value);
+                            onDateFilterChange?.(e.target.value);
+                        }}
                         className="input !py-1"
                     >
                         <option value="today">Today</option>

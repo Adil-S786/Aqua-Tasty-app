@@ -26,6 +26,13 @@ type Customer = {
     parent_customer_id?: number | null; // ⭐ Added for linked accounts
 };
 
+type CustomerSales = {
+    customer_id: number | null;
+    customer_name: string | null;
+    total_due: number;
+    last_buy_date: string;
+};
+
 type Sale = {
     id: number;
     customer_id: number | null;
@@ -70,7 +77,7 @@ export default function CustomersPage() {
 
     // raw data
     const [customers, setCustomers] = useState<Customer[]>([]);
-    const [sales, setSales] = useState<Sale[]>([]);
+    const [sales, setSales] = useState<CustomerSales[]>([]);
     const [jarTrack, setJarTrack] = useState<JarTrack[]>([]);
 
     // action states
@@ -105,7 +112,7 @@ export default function CustomersPage() {
         setCustomers(res.data || []);
     };
     const fetchSales = async () => {
-        const res = await api.get("/sales");
+        const res = await api.get(Endpoints.salesByCustomer);
         setSales(res.data || []);
     };
     const fetchJarTrack = async () => {
@@ -128,19 +135,15 @@ export default function CustomersPage() {
 
         for (const c of customers) {
             const jt = jarTrack.find((j) => j.customer_id === c.id);
-            const custSales = sales.filter((s) => s.customer_id === c.id);
-            const last = custSales.sort(
-                (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-            )[0];
-
-            const total_due = c.total_due !== undefined ? c.total_due : custSales.reduce((sum, s) => sum + (s.due_amount || 0), 0);
+            const custSales = sales.find((s) => s.customer_id === c.id);
+            const total_due = c.total_due ?? custSales?.total_due ?? 0;
             byId[c.id] = {
                 id: c.id,
                 name: c.name,
                 is_profiled: true,
                 current_due_jars: jt?.current_due_jars || 0,
                 total_due,
-                last_buy_date: last?.date || null,
+                last_buy_date: custSales?.last_buy_date || null,
                 delivery_type: (c.delivery_type as any) || "self",
                 phone: c.phone || null,
                 fixed_price_per_jar: c.fixed_price_per_jar ?? null,
@@ -161,16 +164,16 @@ export default function CustomersPage() {
                     is_profiled: false,
                     current_due_jars: 0,
                     total_due: 0,
-                    last_buy_date: s.date || null,
+                    last_buy_date: s.last_buy_date || null,
                 };
             }
-            walkinMap[key].total_due += s.due_amount || 0;
+            walkinMap[key].total_due += s.total_due || 0;
             if (
                 walkinMap[key].last_buy_date &&
-                new Date(s.date).getTime() >
+                new Date(s.last_buy_date).getTime() >
                 new Date(walkinMap[key].last_buy_date!).getTime()
             ) {
-                walkinMap[key].last_buy_date = s.date;
+                walkinMap[key].last_buy_date = s.last_buy_date;
             }
         }
 
@@ -275,7 +278,7 @@ export default function CustomersPage() {
     // Linked accounts share dues, so any of them can pay for the group
     const openPayDue = (customer: { id: number; name: string }) => {
         const ids = linkedIds(customer.id, customers);
-        if (!sales.some((s) => s.customer_id && ids.includes(s.customer_id) && s.due_amount > 0)) {
+        if (!sales.some((s) => s.customer_id && ids.includes(s.customer_id) && s.total_due > 0)) {
             alert("No pending due found for this customer.");
             return;
         }
@@ -294,22 +297,32 @@ export default function CustomersPage() {
         setPaySheetOpen(true);
     };
 
+    const openWalkinPayDue = (name: string) => {
+        if (!sales.some((s) => !s.customer_id && s.customer_name === name && s.total_due > 0)) {
+            alert("No pending dues for this walk-in customer.");
+            return;
+        }
+        setPayTargetSale({
+            id: 0,
+            customer_id: null,
+            customer_name: name,
+            total_jars: 0,
+            our_jars: 0,
+            total_cost: 0,
+            amount_paid: 0,
+            due_amount: 0,
+            date: new Date().toISOString(),
+        } as Sale);
+        setPaySheetOpen(true);
+    };
+
     const beginPayDue = (row: Row) => {
         if (row.is_profiled && row.id) {
             openPayDue({ id: row.id, name: row.name });
             return;
         }
 
-        const filterFn = (s: Sale) => !s.customer_id && s.customer_name === row.name && s.due_amount > 0;
-
-        const dueSale = sales
-            .filter(filterFn)
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
-
-        if (dueSale) {
-            setPayTargetSale(dueSale);
-            setPaySheetOpen(true);
-        } else alert("No due found for this customer.");
+        openWalkinPayDue(row.name);
     };
 
     const beginReturnJar = (row: Row) => {
@@ -683,21 +696,7 @@ export default function CustomersPage() {
 
                     onPayDueClick={(cust) => {
                         setWalkinBillOpen(false);
-
-                        const dueSale = sales
-                            .filter(s =>
-                                !s.customer_id &&
-                                s.customer_name === cust.name &&
-                                s.due_amount > 0
-                            )
-                            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
-
-                        if (dueSale) {
-                            setPayTargetSale(dueSale);
-                            setPaySheetOpen(true);
-                        } else {
-                            alert("No pending dues for this walk-in customer.");
-                        }
+                        openWalkinPayDue(cust.name);
                     }}
                 />
             )}

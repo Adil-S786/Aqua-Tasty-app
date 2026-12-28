@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import TopNav from "@/components/TopNav";
 import DrawerMenu from "@/components/DrawerMenu";
 import api from "@/lib/api";
@@ -29,10 +29,28 @@ export default function RemindersPage() {
     // ----------------------
     // LOAD REMINDERS
     // ----------------------
+    // Every date filter except "All" stays within this month, this week or yesterday, so older
+    // closed reminders are loaded only once a table is switched to "All".
+    const showAllDates = useRef(false);
+
+    const reminderParams = () => {
+        if (showAllDates.current) return {};
+        const now = new Date();
+        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+        const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - Math.max(now.getDay(), 1));
+        return { since: (weekStart < monthStart ? weekStart : monthStart).toISOString() };
+    };
+
+    const handleDateFilterChange = (value: string) => {
+        if (value !== "all" || showAllDates.current) return;
+        showAllDates.current = true;
+        fetchReminders();
+    };
+
     const fetchReminders = async () => {
         setLoading(true);
         try {
-            const res = await api.get(Endpoints.reminders);
+            const res = await api.get(Endpoints.reminders, { params: reminderParams() });
             const data = res.data || {};
 
             setRemindersProfiled(Array.isArray(data.profiled) ? data.profiled : []);
@@ -317,6 +335,7 @@ export default function RemindersPage() {
                     reminders={remindersProfiled}
                     type="profiled"
                     loading={loading}
+                    onDateFilterChange={handleDateFilterChange}
                     onEdit={openEdit}
                     onSkip={handleSkip}
                     onReschedule={handleReschedule}
@@ -329,6 +348,7 @@ export default function RemindersPage() {
                     reminders={remindersCustom}
                     type="custom"
                     loading={loading}
+                    onDateFilterChange={handleDateFilterChange}
                     onEdit={openEdit}
                     onSkip={handleSkip}
                     onReschedule={handleReschedule}

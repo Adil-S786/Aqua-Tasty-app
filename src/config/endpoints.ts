@@ -12,6 +12,7 @@ export const Endpoints = {
 
   // Sales
   sales: "/sales",
+  salesByCustomer: "/sales/by-customer",
   saleById: (id: number) => `/sales/${id}`,
   salesProfiled: "/sales/profiled",
   salesHistory: (customerId: number) => `/sales/history/${customerId}`,
