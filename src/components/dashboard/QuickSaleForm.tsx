@@ -274,8 +274,17 @@ export default function QuickSaleForm({
           toast.success("✅ Sale updated");
         }
       } else {
-        const response = await api.post(Endpoints.sales, payload);
-        if (response.data?.advance_payment_message) {
+        const response = await api.post(Endpoints.sales, payload).catch((err) => {
+          // 409: this sale is already saved, often because a slow save was sent twice
+          if (err.response?.status !== 409) throw err;
+          const again = confirm(
+            `${err.response.data.detail}\n\nOK: they bought again, save a second sale.\nCancel: keep only the saved one.`
+          );
+          return again ? api.post(Endpoints.sales, { ...payload, allow_duplicate: true }) : null;
+        });
+        if (!response) {
+          toast("Not saved again: this sale was already there");
+        } else if (response.data?.advance_payment_message) {
           toast.success(`✅ Sale recorded. ${response.data.advance_payment_message}`);
         } else {
           toast.success("✅ Sale recorded");
