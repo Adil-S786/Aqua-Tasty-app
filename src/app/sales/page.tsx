@@ -9,6 +9,7 @@ import PayDueSheet from "@/components/sales/PayDueSheet";
 import ReturnJarSheet from "@/components/sales/ReturnJarSheet";
 import api from "@/lib/api";
 import { Endpoints } from "@/config/endpoints";
+import { shortRupees } from "@/lib/amount";
 import { dateRangeParams } from "@/lib/dateRange";
 
 import { Calendar } from "lucide-react";
@@ -443,12 +444,12 @@ export default function SalesPage() {
             </div>
             <div>
               <div className="text-sm text-gray-600">Sales</div>
-              <div className="text-lg font-semibold">₹{summary.total_amount}</div>
+              <div className="text-lg font-semibold">{shortRupees(summary.total_amount)}</div>
             </div>
             <div>
               <div className="text-sm text-gray-600">Due</div>
               <div className="text-lg font-semibold text-red-600">
-                ₹{summary.total_due}
+                {shortRupees(summary.total_due)}
               </div>
             </div>
             <div>
@@ -511,9 +512,9 @@ export default function SalesPage() {
                     <td className="p-2 text-center text-blue-600">
                       {s.our_jars}
                     </td>
-                    <td className="p-2 text-right">₹{s.total_cost}</td>
+                    <td className="p-2 text-right">{shortRupees(s.total_cost)}</td>
                     <td className="p-2 text-right text-red-600">
-                      ₹{s.due_amount}
+                      {shortRupees(s.due_amount)}
                     </td>
                   </tr>
                 );

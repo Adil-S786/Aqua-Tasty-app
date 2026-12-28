@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import api from "@/lib/api";
 import { Endpoints } from "@/config/endpoints";
+import { shortRupees } from "@/lib/amount";
 import { dateRangeParams } from "@/lib/dateRange";
 import TopNav from "@/components/TopNav";
 import DrawerMenu from "@/components/DrawerMenu";
@@ -384,15 +385,15 @@ export default function PaymentHistoryPage() {
             </div>
             <div>
               <div className="text-sm text-gray-600">Total Received</div>
-              <div className="text-lg font-semibold text-green-600">₹{summary.totalAmount.toFixed(0)}</div>
+              <div className="text-lg font-semibold text-green-600">{shortRupees(summary.totalAmount)}</div>
             </div>
             <div>
               <div className="text-sm text-gray-600">Profiled</div>
-              <div className="text-lg font-semibold text-blue-600">₹{summary.profiledAmount.toFixed(0)}</div>
+              <div className="text-lg font-semibold text-blue-600">{shortRupees(summary.profiledAmount)}</div>
             </div>
             <div>
               <div className="text-sm text-gray-600">Walk-in</div>
-              <div className="text-lg font-semibold text-gray-600">₹{summary.walkinAmount.toFixed(0)}</div>
+              <div className="text-lg font-semibold text-gray-600">{shortRupees(summary.walkinAmount)}</div>
             </div>
           </div>
         </div>
@@ -427,7 +428,7 @@ export default function PaymentHistoryPage() {
 
                   {/* Amount */}
                   <td className="p-2 text-center font-semibold text-green-700">
-                    ₹{p.amount_paid.toFixed(2)}
+                    {shortRupees(p.amount_paid)}
                   </td>
 
                   {/* Date */}

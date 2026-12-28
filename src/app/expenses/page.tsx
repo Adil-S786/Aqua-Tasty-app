@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import api from "@/lib/api";
 import { Endpoints } from "@/config/endpoints";
+import { shortRupees } from "@/lib/amount";
 import TopNav from "@/components/TopNav";
 import DrawerMenu from "@/components/DrawerMenu";
 import { motion, AnimatePresence } from "framer-motion";
@@ -140,7 +141,7 @@ export default function ExpensesPage() {
         <div className="bg-[#B4F2EE]/60 p-3 rounded-2xl text-center shadow-md">
           <p className="text-sm text-gray-600">Total Spent</p>
           <h2 className="text-2xl font-bold text-red-600">
-            ₹{totalExpense.toFixed(2)}
+            {shortRupees(totalExpense)}
           </h2>
         </div>
 
@@ -198,7 +199,7 @@ export default function ExpensesPage() {
                 >
                   <td className="p-2 text-gray-700">{e.description}</td>
                   <td className="p-2 text-center font-semibold text-red-600">
-                    ₹{e.amount.toFixed(2)}
+                    {shortRupees(e.amount)}
                   </td>
                   <td className="p-2 text-right text-gray-600">
                     {new Date(e.date).toLocaleDateString("en-IN", {

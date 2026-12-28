@@ -11,6 +11,7 @@ import AddCustomerSheet from "@/components/customers/AddCustomerSheet";
 import ProfilePopup from "@/components/customers/ProfilePopup"; // ✅ NEW
 import api from "@/lib/api";
 import { Endpoints } from "@/config/endpoints";
+import { shortRupees } from "@/lib/amount";
 import { linkedIds } from "@/lib/linkedAccounts";
 import toast from "react-hot-toast";
 
@@ -514,7 +515,7 @@ export default function CustomersPage() {
                             </div>
                             <div>
                                 <div className="text-sm text-gray-600">Total Due</div>
-                                <div className="text-lg font-semibold text-red-600">₹{summary.total_due.toFixed(2)}</div>
+                                <div className="text-lg font-semibold text-red-600">{shortRupees(summary.total_due)}</div>
                             </div>
                             <div>
                                 <div className="text-sm text-gray-600">Jar Due</div>
@@ -554,7 +555,7 @@ export default function CustomersPage() {
                                         {r.current_due_jars}
                                     </td>
                                     <td className="p-2 text-right text-red-600">
-                                        ₹{(r.total_due || 0).toFixed(2)}
+                                        {shortRupees(r.total_due)}
                                     </td>
                                     <td className="p-2 text-right">
                                         {r.last_buy_date

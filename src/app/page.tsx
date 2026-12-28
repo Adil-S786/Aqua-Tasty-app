@@ -6,6 +6,7 @@ import MetricCard from "../components/dashboard/MetricCard";
 import QuickSaleForm from "../components/dashboard/QuickSaleForm";
 import api from "@/lib/api";
 import { Endpoints } from "@/config/endpoints";
+import { shortRupees } from "@/lib/amount";
 import { DateRange } from "react-date-range";
 import "react-date-range/dist/styles.css";
 import "react-date-range/dist/theme/default.css";
@@ -328,23 +329,23 @@ export default function Home() {
 
             {/* Metrics */}
             <div className="grid grid-cols-2 gap-3 mt-4">
-              <MetricCard label="Total Sale" value={`₹${stats.total_sale}`} />
-              <MetricCard label="Sale Amount Received" value={`₹${stats.sale_amount_received}`} />
-              <MetricCard label="Total Due" value={`₹${stats.due}`} />
+              <MetricCard label="Total Sale" value={shortRupees(stats.total_sale)} />
+              <MetricCard label="Sale Amount Received" value={shortRupees(stats.sale_amount_received)} />
+              <MetricCard label="Total Due" value={shortRupees(stats.due)} />
               <MetricCard label="Total Jars Sold" value={stats.total_jars_sold} />
               <MetricCard label="Jar Due" value={stats.jar_due} />
               <MetricCard label="Jar Returned" value={stats.jar_returned} />
 
               {showFullDashboard && (
                 <>
-                  <MetricCard label="Due Amount Received" value={`₹${stats.due_amount_received}`} />
-                  <MetricCard label="Total Received" value={`₹${stats.total_received}`} />
+                  <MetricCard label="Due Amount Received" value={shortRupees(stats.due_amount_received)} />
+                  <MetricCard label="Total Received" value={shortRupees(stats.total_received)} />
                   <MetricCard label="Walk-in Sales" value={stats.walkin_sales} />
                   <MetricCard label="Profiled Sales" value={stats.profile_sales} />
                   <MetricCard label="Total Orders" value={stats.total_orders} />
                   <MetricCard label="New Customers Added" value={stats.new_customers} />
-                  <MetricCard label="Expense" value={`₹${stats.expense}`} />
-                  <MetricCard label="Net" value={`₹${stats.profit}`} />
+                  <MetricCard label="Expense" value={shortRupees(stats.expense)} />
+                  <MetricCard label="Net" value={shortRupees(stats.profit)} />
                 </>
               )}
             </div>
