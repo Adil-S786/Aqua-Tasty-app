@@ -37,6 +37,16 @@ body {
   background: rgba(255, 255, 255, 0.9);
 }
 
+/* iPhones zoom in when a field with text under 16px is tapped, and stay zoomed,
+   which pushes the right side of the page off the screen */
+@media (max-width: 767px), (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 .btn {
   background: linear-gradient(135deg, #0a7b86, #03545d);
   color: white;
