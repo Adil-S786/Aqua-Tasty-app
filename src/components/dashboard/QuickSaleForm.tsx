@@ -29,7 +29,7 @@ export default function QuickSaleForm({
     customer_id: null,
     is_profiled: true,
     total_jars: "",
-    customer_own_jars: "0",
+    customer_own_jars: null as string | null, // null: same as total jars until the user types a number
     price_per_jar: "",
     amount_paid: "",
   };
@@ -76,6 +76,7 @@ export default function QuickSaleForm({
   }, [prefillName]);
 
   // ---------------- CALCULATIONS ----------------
+  const ownJars = form.customer_own_jars ?? form.total_jars;
   const totalAmount =
     Number(form.total_jars || 0) * Number(form.price_per_jar || 0);
 
@@ -164,11 +165,25 @@ export default function QuickSaleForm({
   }
   
   // Calculate what previous due will be after this payment
-  const remainingPreviousDue = previousDue - settledPreviousDue;
+  let remainingPreviousDue = previousDue - settledPreviousDue;
   
   // Calculate how much advance will be used
   const advanceUsed = Math.min(advancePayment, totalAvailablePayment - remainingPayment);
   const remainingAdvance = advancePayment - advanceUsed;
+
+  // Editing: the amount paid belongs to this sale, and the previous due already includes it
+  const editing = Boolean(initialData?.id);
+  const sameCustomer = isProfiled
+    ? form.customer_id === initialData?.customer_id
+    : !initialData?.customer_id && form.customer_name === initialData?.customer_name;
+  if (editing) {
+    const others = Math.max(0, previousDue - (sameCustomer ? initialData.due_amount || 0 : 0));
+    const spare = Math.max(0, paidAmount - totalAmount) + advancePayment;
+    currentSaleDue = Math.max(0, totalAmount - paidAmount);
+    const settled = Math.min(spare, currentSaleDue);
+    currentSaleDue -= settled;
+    remainingPreviousDue = Math.max(0, others - (spare - settled));
+  }
 
   // ---------------- NAME HANDLING ----------------
   const handleNameChange = (value: string) => {
@@ -227,14 +242,17 @@ export default function QuickSaleForm({
     setSaving(true);
 
     try {
+      // Editing with a blank price keeps the saved one
+      const pricePerJar = editing && form.price_per_jar === "" ? null : Number(form.price_per_jar);
+
       // ⭐ SEND FULL PAYMENT - Backend handles FIFO automatically
       const payload = isProfiled
         ? {
             is_profiled: true,
             customer_id: form.customer_id,
             total_jars: Number(form.total_jars),
-            customer_own_jars: Number(form.customer_own_jars),
-            cost_per_jar: Number(form.price_per_jar),
+            customer_own_jars: Number(ownJars),
+            cost_per_jar: pricePerJar,
             amount_paid: paidAmount, // Send full amount, backend handles FIFO
             sale_date: saleDate || null,
           }
@@ -242,8 +260,8 @@ export default function QuickSaleForm({
             is_profiled: false,
             customer_name: form.customer_name || "Walk-in",
             total_jars: Number(form.total_jars),
-            customer_own_jars: Number(form.customer_own_jars),
-            cost_per_jar: Number(form.price_per_jar),
+            customer_own_jars: Number(ownJars),
+            cost_per_jar: pricePerJar,
             amount_paid: paidAmount, // Send full amount, backend handles FIFO
             sale_date: saleDate || null,
           };
@@ -267,7 +285,8 @@ export default function QuickSaleForm({
       onSaleSaved?.();
       setForm(emptyForm);
     } catch (err: any) {
-      toast.error(err.response?.data?.detail || "Error");
+      const detail = err.response?.data?.detail;
+      toast.error(typeof detail === "string" ? detail : "Could not save. Check the numbers entered.");
     } finally {
       setSaving(false);
     }
@@ -352,7 +371,7 @@ export default function QuickSaleForm({
           className="input"
           type="number"
           placeholder="0"
-          value={form.customer_own_jars}
+          value={ownJars}
           onChange={(e) =>
             setForm({ ...form, customer_own_jars: e.target.value })
           }
@@ -377,6 +396,11 @@ export default function QuickSaleForm({
           value={form.amount_paid}
           onChange={(e) => setForm({ ...form, amount_paid: e.target.value })}
         />
+        {editing && (
+          <p className="text-xs text-gray-500">
+            Change this only to correct what was paid with this sale. For money received later, use Pay Due.
+          </p>
+        )}
 
         <div className="text-sm font-semibold text-red-600">
           Total Due: ₹{(currentSaleDue + remainingPreviousDue).toFixed(2)}
@@ -386,7 +410,7 @@ export default function QuickSaleForm({
           </span>
         </div>
 
-        {advanceUsed > 0 && (
+        {!editing && advanceUsed > 0 && (
           <div className="text-sm text-green-600 font-semibold">
             ₹{advanceUsed.toFixed(2)} advance payment will be used
           </div>
