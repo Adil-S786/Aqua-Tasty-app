@@ -437,28 +437,29 @@ export default function SalesPage() {
 
         {/* Summary */}
         <div className="bg-white/60 backdrop-blur-xl p-3 rounded-xl shadow-md">
-          <div className="grid grid-cols-5 md:grid-cols-5 gap-3">
-            <div>
-              <div className="text-sm text-gray-600">Records</div>
-              <div className="text-lg font-semibold">{summary.count}</div>
-            </div>
-            <div>
+          {/* Phones: money on its own row, so long amounts have room */}
+          <div className="grid grid-cols-6 md:grid-cols-5 gap-3">
+            <div className="col-span-3 md:col-span-1">
               <div className="text-sm text-gray-600">Sales</div>
               <div className="text-lg font-semibold">{shortRupees(summary.total_amount)}</div>
             </div>
-            <div>
+            <div className="col-span-3 md:col-span-1">
               <div className="text-sm text-gray-600">Due</div>
               <div className="text-lg font-semibold text-red-600">
                 {shortRupees(summary.total_due)}
               </div>
             </div>
-            <div>
+            <div className="col-span-2 md:col-span-1">
+              <div className="text-sm text-gray-600">Records</div>
+              <div className="text-lg font-semibold">{summary.count}</div>
+            </div>
+            <div className="col-span-2 md:col-span-1">
               <div className="text-sm text-gray-600">Jars Sold</div>
               <div className="text-lg font-semibold text-green-600">
                 {summary.jars_sold}
               </div>
             </div>
-            <div>
+            <div className="col-span-2 md:col-span-1">
               <div className="text-sm text-gray-600">Jar Due</div>
               <div className="text-lg font-semibold text-blue-700">
                 {summary.total_jars}
@@ -468,16 +469,16 @@ export default function SalesPage() {
         </div>
 
         {/* Table */}
-        <div className="bg-white/65 p-3 rounded-2xl shadow-md backdrop-blur-md">
+        <div className="bg-white/65 p-2 sm:p-3 rounded-2xl shadow-md backdrop-blur-md overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-[#055f6a]">
               <tr>
-                <th className="p-2 text-left">Customer</th>
-                <th className="p-2 text-left">Date / Time</th>
-                <th className="p-2 text-center">Jars</th>
-                <th className="p-2 text-center">Jar Due</th>
-                <th className="p-2 text-right">Total</th>
-                <th className="p-2 text-right">Due</th>
+                <th className="px-1 py-2 sm:px-2 text-left">Customer</th>
+                <th className="px-1 py-2 sm:px-2 text-left">Date / Time</th>
+                <th className="px-1 py-2 sm:px-2 text-center">Jars</th>
+                <th className="px-1 py-2 sm:px-2 text-center">Jar Due</th>
+                <th className="px-1 py-2 sm:px-2 text-right">Total</th>
+                <th className="px-1 py-2 sm:px-2 text-right">Due</th>
               </tr>
             </thead>
 
@@ -498,22 +499,22 @@ export default function SalesPage() {
                     }}
                     className="border-t cursor-pointer hover:bg-gray-100"
                   >
-                    <td className="p-2 flex items-center gap-2">
+                    <td className="px-1 py-2 sm:px-2 flex items-center gap-2">
                       <span
-                        className={`w-2.5 h-2.5 rounded-full ${s.customer_id ? "bg-green-600" : "bg-gray-500"
+                        className={`w-2.5 h-2.5 shrink-0 rounded-full ${s.customer_id ? "bg-green-600" : "bg-gray-500"
                           }`}
                       />
                       {displayName}
                     </td>
 
-                    <td className="p-2">{displayDateOrTime(s.date)}</td>
+                    <td className="px-1 py-2 sm:px-2">{displayDateOrTime(s.date)}</td>
 
-                    <td className="p-2 text-center">{s.total_jars}</td>
-                    <td className="p-2 text-center text-blue-600">
+                    <td className="px-1 py-2 sm:px-2 text-center">{s.total_jars}</td>
+                    <td className="px-1 py-2 sm:px-2 text-center text-blue-600">
                       {s.our_jars}
                     </td>
-                    <td className="p-2 text-right">{shortRupees(s.total_cost)}</td>
-                    <td className="p-2 text-right text-red-600">
+                    <td className="px-1 py-2 sm:px-2 text-right">{shortRupees(s.total_cost)}</td>
+                    <td className="px-1 py-2 sm:px-2 text-right text-red-600">
                       {shortRupees(s.due_amount)}
                     </td>
                   </tr>

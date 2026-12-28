@@ -504,7 +504,7 @@ export default function CustomersPage() {
                 {/* Summary */}
                 {!showArchived && (
                     <div className="bg-white/60 backdrop-blur-xl p-3 rounded-xl shadow-md">
-                        <div className="grid grid-cols-4 md:grid-cols-5 gap-3">
+                        <div className="grid grid-cols-[repeat(4,auto)] justify-between gap-3">
                             <div>
                                 <div className="text-sm text-gray-600">Total</div>
                                 <div className="text-lg font-semibold">{summary.total_customers}</div>
@@ -526,7 +526,7 @@ export default function CustomersPage() {
                 )}
 
                 {/* Table */}
-                <div className="bg-white/65 backdrop-blur-md p-3 rounded-2xl shadow-md">
+                <div className="bg-white/65 backdrop-blur-md p-3 rounded-2xl shadow-md overflow-x-auto">
                     <table className="w-full text-sm">
                         <thead className="text-[#055f6a]">
                             <tr>
@@ -546,7 +546,7 @@ export default function CustomersPage() {
                                 >
                                     <td className="flex items-center gap-1 p-2">
                                         <span
-                                            className={`w-2.5 h-2.5 rounded-full ${r.is_profiled ? "bg-green-600" : "bg-gray-500"
+                                            className={`w-2.5 h-2.5 shrink-0 rounded-full ${r.is_profiled ? "bg-green-600" : "bg-gray-500"
                                                 }`}
                                         />
                                         {r.name}
@@ -557,7 +557,7 @@ export default function CustomersPage() {
                                     <td className="p-2 text-right text-red-600">
                                         {shortRupees(r.total_due)}
                                     </td>
-                                    <td className="p-2 text-right">
+                                    <td className="p-2 text-right whitespace-nowrap">
                                         {r.last_buy_date
                                             ? new Date(r.last_buy_date).toLocaleDateString("en-IN", {
                                                 day: "2-digit",

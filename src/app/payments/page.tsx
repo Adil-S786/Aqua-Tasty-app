@@ -378,7 +378,7 @@ export default function PaymentHistoryPage() {
 
         {/* ⭐ NEW: Summary Section */}
         <div className="bg-white/60 backdrop-blur-xl p-3 rounded-xl shadow-md">
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <div className="text-sm text-gray-600">Records</div>
               <div className="text-lg font-semibold">{summary.count}</div>
@@ -399,7 +399,7 @@ export default function PaymentHistoryPage() {
         </div>
 
         {/* Payment Table */}
-        <div className="bg-white/80 backdrop-blur-md p-3 rounded-2xl shadow-md">
+        <div className="bg-white/80 backdrop-blur-md p-3 rounded-2xl shadow-md overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-[#055f6a] border-b border-gray-300">
               <tr>
@@ -419,7 +419,7 @@ export default function PaymentHistoryPage() {
                   {/* Customer */}
                   <td className="p-2 flex items-center gap-2">
                     <span
-                      className={`w-2.5 h-2.5 rounded-full ${
+                      className={`w-2.5 h-2.5 shrink-0 rounded-full ${
                         p.customer_id ? "bg-green-600" : "bg-gray-400"
                       }`}
                     />
