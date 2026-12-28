@@ -57,6 +57,7 @@ export default function SaleFormSheet({
     ? `Sell Again to ${customerName}`
     : "New Sale";
 
+  const enteringOldSales = isOldSale && !editingSale && !customerName;
   const formattedSaleDate = isOldSale ? localSaleDate : null;
 
   return (
@@ -117,7 +118,8 @@ export default function SaleFormSheet({
               saleDate={formattedSaleDate}
               onSaleSaved={() => {
                 refreshAll();
-                handleClose();
+                // Old sales are entered many at a time: stay open on the same date
+                if (!enteringOldSales) handleClose();
               }}
             />
 
@@ -135,7 +137,7 @@ export default function SaleFormSheet({
               )}
 
             <button className="btn w-full bg-gray-400 mt-3" onClick={handleClose}>
-              Cancel
+              {enteringOldSales ? "Close" : "Cancel"}
             </button>
           </motion.div>
         </>
