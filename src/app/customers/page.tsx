@@ -24,6 +24,7 @@ type Customer = {
     activity_status?: string;
     total_due?: number; // ⭐ Added for backend response
     parent_customer_id?: number | null; // ⭐ Added for linked accounts
+    archived?: boolean;
 };
 
 type CustomerSales = {
@@ -64,6 +65,7 @@ type Row = {
     fixed_price_per_jar?: number | null;
     address?: string | null;
     activity_status?: string;
+    archived: boolean;
 };
 
 export default function CustomersPage() {
@@ -79,6 +81,8 @@ export default function CustomersPage() {
     const [customers, setCustomers] = useState<Customer[]>([]);
     const [sales, setSales] = useState<CustomerSales[]>([]);
     const [jarTrack, setJarTrack] = useState<JarTrack[]>([]);
+    const [archivedWalkins, setArchivedWalkins] = useState<string[]>([]);
+    const [showArchived, setShowArchived] = useState(false);
 
     // action states
     const [actionOpen, setActionOpen] = useState(false);
@@ -120,8 +124,13 @@ export default function CustomersPage() {
         setJarTrack(res.data || []);
     };
 
+    const fetchArchivedWalkins = async () => {
+        const res = await api.get(Endpoints.archivedWalkins);
+        setArchivedWalkins(res.data || []);
+    };
+
     const refreshAll = async () => {
-        await Promise.all([fetchCustomers(), fetchSales(), fetchJarTrack()]);
+        await Promise.all([fetchCustomers(), fetchSales(), fetchJarTrack(), fetchArchivedWalkins()]);
     };
 
     useEffect(() => {
@@ -129,7 +138,7 @@ export default function CustomersPage() {
     }, []);
 
     // ------------------ BUILD ROWS -------------------
-    const rows: Row[] = useMemo(() => {
+    const allRows: Row[] = useMemo(() => {
         const byId: Record<number, Row> = {};
         const walkinMap: Record<string, Row> = {};
 
@@ -149,6 +158,7 @@ export default function CustomersPage() {
                 fixed_price_per_jar: c.fixed_price_per_jar ?? null,
                 address: c.address || null,
                 activity_status: c.activity_status || "no_pattern",
+                archived: Boolean(c.archived),
             };
         }
 
@@ -165,6 +175,7 @@ export default function CustomersPage() {
                     current_due_jars: 0,
                     total_due: 0,
                     last_buy_date: s.last_buy_date || null,
+                    archived: archivedWalkins.includes(key.toLowerCase()),
                 };
             }
             walkinMap[key].total_due += s.total_due || 0;
@@ -189,6 +200,7 @@ export default function CustomersPage() {
                         current_due_jars: jt.current_due_jars || 0,
                         total_due: 0,
                         last_buy_date: null,
+                        archived: archivedWalkins.includes(k.toLowerCase()),
                     };
                 } else {
                     walkinMap[k].current_due_jars = jt.current_due_jars || 0;
@@ -196,10 +208,17 @@ export default function CustomersPage() {
             }
         }
 
-        const allRows = [...Object.values(byId), ...Object.values(walkinMap)];
+        return [...Object.values(byId), ...Object.values(walkinMap)];
+    }, [customers, sales, jarTrack, archivedWalkins]);
 
+    // Someone who owes again (for example after a payment is deleted) is never hidden
+    const isHidden = (r: Row) => r.archived && r.total_due <= 0 && r.current_due_jars <= 0;
+    const archivedCount = allRows.filter(isHidden).length;
+
+    const rows: Row[] = useMemo(() => {
         // filters
         const filtered = allRows
+            .filter((r) => isHidden(r) === showArchived)
             .filter((r) => r.name.toLowerCase().includes(search.toLowerCase()))
             .filter((r) => {
                 if (filter === "due") return (r.total_due || 0) > 0;
@@ -232,7 +251,7 @@ export default function CustomersPage() {
         }
 
         return filtered;
-    }, [customers, sales, jarTrack, search, filter, sortBy]);
+    }, [allRows, showArchived, search, filter, sortBy]);
 
     // ------------------ SUMMARY -------------------
     const summary = useMemo(() => {
@@ -364,6 +383,29 @@ export default function CustomersPage() {
         }
     };
 
+    const switchList = (archived: boolean) => {
+        setShowArchived(archived);
+        setSearch("");
+        setFilter("all");
+        window.scrollTo(0, 0);
+    };
+
+    const handleRestore = async (row: Row) => {
+        try {
+            const { data } = await api.post(
+                row.id ? Endpoints.restoreCustomer(row.id) : Endpoints.restoreWalkin(row.name)
+            );
+            toast.success(
+                data.reopened_due > 0
+                    ? `${row.name} restored, with ₹${data.reopened_due.toFixed(2)} due again`
+                    : `${row.name} restored`
+            );
+            await refreshAll();
+        } catch (err) {
+            toast.error("Failed to restore customer");
+        }
+    };
+
     const handleRefreshStatuses = async () => {
         toast.loading("Refreshing activity statuses...", { id: "refresh" });
         try {
@@ -382,7 +424,9 @@ export default function CustomersPage() {
             <DrawerMenu isOpen={open} onClose={() => setOpen(false)} />
 
             <div className="p-4 space-y-3 pb-24">
-                <h1 className="text-xl font-semibold text-[#045b68]">Customers</h1>
+                <h1 className="text-xl font-semibold text-[#045b68]">
+                    {showArchived ? "Archived Customers" : "Customers"}
+                </h1>
 
                 {/* Search */}
                 <div className="relative">
@@ -457,26 +501,28 @@ export default function CustomersPage() {
                 </div>
 
                 {/* Summary */}
-                <div className="bg-white/60 backdrop-blur-xl p-3 rounded-xl shadow-md">
-                    <div className="grid grid-cols-4 md:grid-cols-5 gap-3">
-                        <div>
-                            <div className="text-sm text-gray-600">Total</div>
-                            <div className="text-lg font-semibold">{summary.total_customers}</div>
-                        </div>
-                        <div>
-                            <div className="text-sm text-gray-600">Active</div>
-                            <div className="text-lg font-semibold text-green-600">{summary.active_count}</div>
-                        </div>
-                        <div>
-                            <div className="text-sm text-gray-600">Total Due</div>
-                            <div className="text-lg font-semibold text-red-600">₹{summary.total_due.toFixed(2)}</div>
-                        </div>
-                        <div>
-                            <div className="text-sm text-gray-600">Jar Due</div>
-                            <div className="text-lg font-semibold text-blue-700">{summary.total_jar_due}</div>
+                {!showArchived && (
+                    <div className="bg-white/60 backdrop-blur-xl p-3 rounded-xl shadow-md">
+                        <div className="grid grid-cols-4 md:grid-cols-5 gap-3">
+                            <div>
+                                <div className="text-sm text-gray-600">Total</div>
+                                <div className="text-lg font-semibold">{summary.total_customers}</div>
+                            </div>
+                            <div>
+                                <div className="text-sm text-gray-600">Active</div>
+                                <div className="text-lg font-semibold text-green-600">{summary.active_count}</div>
+                            </div>
+                            <div>
+                                <div className="text-sm text-gray-600">Total Due</div>
+                                <div className="text-lg font-semibold text-red-600">₹{summary.total_due.toFixed(2)}</div>
+                            </div>
+                            <div>
+                                <div className="text-sm text-gray-600">Jar Due</div>
+                                <div className="text-lg font-semibold text-blue-700">{summary.total_jar_due}</div>
+                            </div>
                         </div>
                     </div>
-                </div>
+                )}
 
                 {/* Table */}
                 <div className="bg-white/65 backdrop-blur-md p-3 rounded-2xl shadow-md">
@@ -487,6 +533,7 @@ export default function CustomersPage() {
                                 <th className="text-center p-2">Jar Due</th>
                                 <th className="text-right p-2">₹ Due</th>
                                 <th className="text-right p-2">Last Buy</th>
+                                {showArchived && <th className="p-2" />}
                             </tr>
                         </thead>
                         <tbody>
@@ -514,14 +561,42 @@ export default function CustomersPage() {
                                             ? new Date(r.last_buy_date).toLocaleDateString("en-IN", {
                                                 day: "2-digit",
                                                 month: "short",
+                                                year: showArchived ? "2-digit" : undefined,
                                             })
                                             : "-"}
                                     </td>
+                                    {showArchived && (
+                                        <td className="p-2 text-right">
+                                            <button
+                                                className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-semibold"
+                                                onClick={(e) => {
+                                                    e.stopPropagation(); // Don't open the row's menu
+                                                    handleRestore(r);
+                                                }}
+                                            >
+                                                Restore
+                                            </button>
+                                        </td>
+                                    )}
                                 </tr>
                             ))}
+                            {showArchived && rows.length === 0 && (
+                                <tr>
+                                    <td colSpan={5} className="p-4 text-center text-gray-500">
+                                        No archived customers
+                                    </td>
+                                </tr>
+                            )}
                         </tbody>
                     </table>
                 </div>
+
+                <button
+                    onClick={() => switchList(!showArchived)}
+                    className="block mx-auto py-2 text-sm text-[#045b68] underline whitespace-nowrap"
+                >
+                    {showArchived ? "← Back to customers" : `Show archived customers (${archivedCount})`}
+                </button>
 
                 {/* Refresh Status Button - Fixed Lower Left */}
                 <button
@@ -574,7 +649,8 @@ export default function CustomersPage() {
                         phone: null,
                         address: null,
                         fixed_price_per_jar: null,
-                        delivery_type: "self"
+                        delivery_type: "self",
+                        archived: selectedRow?.archived,
                     });
 
                     setWalkinBillOpen(true);

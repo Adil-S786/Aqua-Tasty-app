@@ -4,7 +4,12 @@ export const Endpoints = {
   customerById: (id: number) => `/customers/${id}`,
   checkCustomerName: "/customers/check-name",
   convertWalkin: "/customers/convert-walkin",
-  deleteWalkin: (name: string) => `/customers/walkin?name=${encodeURIComponent(name)}`,
+  archivedWalkins: "/customers/archived-walkins",
+  archiveCustomer: (id: number, settleDue: number) => `/customers/${id}/archive?settle_due=${settleDue}`,
+  restoreCustomer: (id: number) => `/customers/${id}/restore`,
+  archiveWalkin: (name: string, settleDue: number) =>
+    `/customers/walkin/archive?name=${encodeURIComponent(name)}&settle_due=${settleDue}`,
+  restoreWalkin: (name: string) => `/customers/walkin/restore?name=${encodeURIComponent(name)}`,
   linkCustomer: (customerId: number, parentId: number) => `/customers/${customerId}/link?parent_id=${parentId}`,
   unlinkCustomer: (customerId: number) => `/customers/${customerId}/unlink`,
   linkedAccounts: (customerId: number) => `/customers/${customerId}/linked-accounts`,

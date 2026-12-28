@@ -1,7 +1,7 @@
 "use client";
 import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useMemo, useState, useRef } from "react";
-import { X, Printer, DollarSign, Edit, Trash2, Link as LinkIcon, Unlink } from "lucide-react";
+import { X, Printer, DollarSign, Edit, Archive, Link as LinkIcon, Unlink } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api";
 import { Endpoints } from "@/config/endpoints";
@@ -249,43 +249,40 @@ export default function ProfilePopup({
   };
 
   // -------------------------------------------------------------
-  // Delete a customer or walk-in with their whole history
+  // Archive hides a customer or walk-in from the list and keeps their history
   // -------------------------------------------------------------
-  const handleDelete = async () => {
+  const handleArchive = async () => {
     if (loadState !== "ready") {
       toast.error("Wait for the bill to load, then try again.");
       return;
     }
     if (linkedAccounts?.total_accounts > 1) {
-      toast.error("This account is linked. Unlink it before deleting.");
+      toast.error("This account is linked. Unlink it before archiving.");
       return;
     }
-    if (totalDue > 0 || jarDue > 0) {
-      const pending = [
-        totalDue > 0 && `${formatRupees(totalDue)} due`,
-        jarDue > 0 && `${jarDue} jar(s) to return`,
-      ].filter(Boolean);
-      toast.error(`Cannot delete: ${pending.join(" and ")}. Clear this first.`);
+    if (jarDue > 0) {
+      toast.error(`Cannot archive: ${jarDue} jar(s) to return. Record the return first.`);
       return;
     }
-
-    const history =
-      `${saleRecords.length} sale(s) and ${payments.length} payment(s) worth ${formatRupees(paymentsTotal)}` +
-      (advance > 0 ? `, and an advance of ${formatRupees(advance)}` : "");
+    const due = formatRupees(totalDue);
     if (
       !confirm(
-        `Permanently delete ${localCustomer.name}?\n\nThis also deletes ${history}, ` +
-          "plus jar records and reminders. Your past sales and income totals will go down. This cannot be undone."
+        totalDue > 0
+          ? `${localCustomer.name} still owes ${due}. Settle up and archive?\n\n` +
+            `The ${due} they won't pay is removed from the total due and from your sales totals, on the dates of ` +
+            "those sales. Payments already received are kept. Restoring them brings the due back."
+          : `Archive ${localCustomer.name}?\n\nThey will be hidden from the customer list and their open reminders ` +
+          "removed. Sales, payments and totals are kept, and you can restore them at any time."
       )
     ) return;
 
     try {
-      await api.delete(disableEdit ? Endpoints.deleteWalkin(customer.name) : Endpoints.customerById(customer.id));
-      toast.success(disableEdit ? "Walk-in deleted!" : "Customer deleted!");
+      await api.post(disableEdit ? Endpoints.archiveWalkin(customer.name, totalDue) : Endpoints.archiveCustomer(customer.id, totalDue));
+      toast.success(totalDue > 0 ? `${due} settled and ${localCustomer.name} archived` : `${localCustomer.name} archived`);
       onClose();
       if (disableEdit) await refreshAll(); // The profile's onClose already refreshes
     } catch (err: any) {
-      toast.error(err?.response?.data?.detail || "Delete failed");
+      toast.error(err?.response?.data?.detail || "Archive failed");
     }
   };
 
@@ -405,13 +402,15 @@ export default function ProfilePopup({
                   </button>
                 )}
 
-                <button
-                  onClick={handleDelete}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 text-sm transition-colors"
-                >
-                  <Trash2 size={16} />
-                  Delete
-                </button>
+                {!customer.archived && (
+                  <button
+                    onClick={handleArchive}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 text-sm transition-colors"
+                  >
+                    <Archive size={16} />
+                    Archive
+                  </button>
+                )}
 
                 {/* Close Button */}
                 <div className="w-px h-6 bg-gray-300 dark:bg-gray-600 mx-1" />

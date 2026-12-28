@@ -9,6 +9,7 @@ interface Customer {
     id: number;
     name: string;
     parent_customer_id?: number | null;
+    archived?: boolean;
 }
 
 export default function LinkAccountSheet({
@@ -33,6 +34,7 @@ export default function LinkAccountSheet({
     const availableChildren = allCustomers.filter(
         (c) =>
             c.id !== customer.id &&
+            !c.archived &&
             c.parent_customer_id === null &&
             !allCustomers.some((other) => other.parent_customer_id === c.id)
     );
