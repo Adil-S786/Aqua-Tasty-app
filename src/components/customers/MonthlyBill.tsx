@@ -119,7 +119,11 @@ const MonthlyBill = forwardRef<HTMLDivElement, Props>(function MonthlyBill(
           {bill.days.length === 0 && (
             <tr className="border-t border-gray-200">
               <td colSpan={5} className="py-2 text-gray-500">
-                {bill.reconciled ? "No sales or payments this month" : "No unpaid sales this month"}
+                {!bill.reconciled
+                  ? "No unpaid sales this month"
+                  : bill.sinceCleared && !bill.months.length
+                    ? "No sales or payments after that"
+                    : "No sales or payments this month"}
               </td>
             </tr>
           )}

@@ -39,6 +39,10 @@ export type MonthlyBill = {
    */
   reconciled: boolean;
   difference: number;
+  /** The last day that ended with nothing owed, or null if there is none (or the history doesn't add up). */
+  cleared: { label: string; balance: number } | null;
+  /** True when the bill leaves out everything up to `cleared`. */
+  sinceCleared: boolean;
   /** Balance carried in from before the listed months, if any were left out. */
   older: { label: string; balance: number } | null;
   months: BillRow[];
@@ -94,11 +98,14 @@ export function buildMonthlyBill({
   sales,
   payments,
   advance = 0,
+  sinceCleared = false,
   now = new Date(),
 }: {
   sales: BillSale[];
   payments: BillPayment[];
   advance?: number;
+  /** Start after the last day the balance was zero or in advance. */
+  sinceCleared?: boolean;
   now?: Date;
 }): MonthlyBill {
   const today = istDay(now);
@@ -134,11 +141,29 @@ export function buildMonthlyBill({
     ? [...saleEntries, ...paymentEntries]
     : saleEntries.filter((e) => e.due > 0).map((e) => ({ ...e, paid: e.sales - e.due }));
 
-  const isCurrent = (e: Entry) => e.day.slice(0, 7) >= currentMonth;
-  const monthGroups = groupBy(entries.filter((e) => !isCurrent(e)), (e) => e.day.slice(0, 7));
-  const dayGroups = groupBy(entries.filter(isCurrent), (e) => e.day);
+  let clearedDay = "";
+  let clearedBalance = 0;
+  if (reconciled) {
+    let balance = 0;
+    for (const g of groupBy(entries, (e) => e.day)) {
+      balance += g.sales - g.paid;
+      if (round(balance) <= 0) [clearedDay, clearedBalance] = [g.day, balance];
+    }
+  }
+  const cleared = clearedDay
+    ? {
+        label: `${round(clearedBalance) < 0 ? "Advance" : "All paid"} on ${dayName(clearedDay)} ${clearedDay.slice(0, 4)}`,
+        balance: round(clearedBalance),
+      }
+    : null;
+  const shorten = sinceCleared && cleared !== null;
+  const listed = shorten ? entries.filter((e) => e.day > clearedDay) : entries;
 
-  let running = 0;
+  const isCurrent = (e: Entry) => e.day.slice(0, 7) >= currentMonth;
+  const monthGroups = groupBy(listed.filter((e) => !isCurrent(e)), (e) => e.day.slice(0, 7));
+  const dayGroups = groupBy(listed.filter(isCurrent), (e) => e.day);
+
+  let running = shorten ? clearedBalance : 0;
   const toRow = (g: Entry, label: string): BillRow => {
     running += g.sales - g.paid;
     return {
@@ -161,7 +186,9 @@ export function buildMonthlyBill({
           ? hidden[hidden.length - 1].balance
           : round(hidden.reduce((t, m) => t + m.balance, 0)),
       }
-    : null;
+    : shorten && months.length
+      ? cleared
+      : null;
 
   const openingBalance = round(running);
   const opening = months.length
@@ -169,7 +196,9 @@ export function buildMonthlyBill({
         label: reconciled ? `Balance from ${months[months.length - 1].label}` : "Due from previous months",
         balance: openingBalance,
       }
-    : null;
+    : shorten
+      ? cleared
+      : null;
 
   const days = dayGroups.map((g) => toRow(g, dayName(g.day)));
   const total: BillRow = {
@@ -207,6 +236,8 @@ export function buildMonthlyBill({
     advance,
     reconciled,
     difference,
+    cleared,
+    sinceCleared: shorten,
     older,
     months,
     opening,
@@ -275,9 +306,17 @@ function closingLines(bill: MonthlyBill, jarsDue: number): string[] {
 export function billMessage(name: string, bill: MonthlyBill, jarsDue: number): string {
   const lines = [`Hi ${name},`, "", `Your Aqua Tasty bill, ${bill.billDate}:`];
   if (bill.reconciled) {
-    if (bill.opening) lines.push(`Previous balance: ${balanceText(bill.opening.balance)}`);
-    lines.push(`${bill.monthLabel} sales: ${formatRupees(bill.total.sales)}`);
-    lines.push(`You paid in ${bill.monthLabel}: ${formatRupees(bill.total.paid)}`);
+    if (bill.sinceCleared && !bill.months.length && bill.cleared) {
+      // Starts part-way through a month, so the figures are not the whole month's
+      const { label, balance } = bill.cleared;
+      lines.push(balance < 0 ? `${label}: ${formatRupees(-balance)}` : label);
+      lines.push(`Sales after that: ${formatRupees(bill.total.sales)}`);
+      lines.push(`You paid after that: ${formatRupees(bill.total.paid)}`);
+    } else {
+      if (bill.opening) lines.push(`Previous balance: ${balanceText(bill.opening.balance)}`);
+      lines.push(`${bill.monthLabel} sales: ${formatRupees(bill.total.sales)}`);
+      lines.push(`You paid in ${bill.monthLabel}: ${formatRupees(bill.total.paid)}`);
+    }
   }
   return [...lines, ...closingLines(bill, jarsDue)].join("\n");
 }

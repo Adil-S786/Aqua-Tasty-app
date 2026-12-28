@@ -14,6 +14,8 @@ import { allEntriesMessage, balanceText, billMessage, buildDailyEntries, buildMo
 
 type BillView = "bill" | "dues" | "payments" | "all";
 
+const SINCE_CLEARED = "bill-since-cleared";
+
 const byNewest = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
 
 export default function ProfilePopup({
@@ -51,6 +53,20 @@ export default function ProfilePopup({
   const allEntriesRef = useRef<HTMLDivElement>(null);
   const [localCustomer, setLocalCustomer] = useState(customer);
   const [billView, setBillView] = useState<BillView>("bill");
+  const [sinceCleared, setSinceCleared] = useState(false); // Remembered on this phone
+
+  useEffect(() => {
+    try {
+      setSinceCleared(localStorage.getItem(SINCE_CLEARED) === "1");
+    } catch {} // Storage can be blocked: the full bill is shown
+  }, []);
+
+  const changeSinceCleared = (on: boolean) => {
+    setSinceCleared(on);
+    try {
+      localStorage.setItem(SINCE_CLEARED, on ? "1" : "0");
+    } catch {}
+  };
   
   // ⭐ NEW: Linked accounts state
   const [linkedAccounts, setLinkedAccounts] = useState<any>(null);
@@ -118,8 +134,8 @@ export default function ProfilePopup({
 
   const totalDue = saleRecords.reduce((sum, s) => sum + (s.due_amount || 0), 0);
   const bill = useMemo(
-    () => buildMonthlyBill({ sales: saleRecords, payments, advance }),
-    [saleRecords, payments, advance]
+    () => buildMonthlyBill({ sales: saleRecords, payments, advance, sinceCleared }),
+    [saleRecords, payments, advance, sinceCleared]
   );
 
   // Lists for checking on screen. These two are never printed or shared.
@@ -525,6 +541,27 @@ export default function ProfilePopup({
                       ? "Linked accounts share payments: tick Combined for the full bill."
                       : "Check this customer's entries before sharing."}
                   </p>
+                )}
+
+                {/* Also changes what Print and WhatsApp send. All Entries always has everything. */}
+                {loadState === "ready" && billView !== "all" && bill.cleared && (
+                  <label className="mb-3 flex items-center justify-between gap-3 rounded-lg bg-[#dffbf7] dark:bg-[#0b3b40] px-3 py-2 cursor-pointer">
+                    <span className="text-[#045b68] dark:text-[#B4F2EE]">
+                      Hide entries before the balance was cleared
+                      <span className="block text-xs opacity-80">
+                        {bill.cleared.label}
+                        {bill.cleared.balance < 0 && `: ${formatRupees(-bill.cleared.balance)}`}
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={sinceCleared}
+                      onChange={(e) => changeSinceCleared(e.target.checked)}
+                      className="peer sr-only"
+                    />
+                    <span className="relative h-6 w-11 shrink-0 rounded-full bg-gray-300 transition peer-checked:bg-[#0a7b86] peer-focus-visible:ring-2 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-5" />
+                  </label>
                 )}
 
                 {/* Stays on the page while hidden, so Print and WhatsApp can always use it */}
